@@ -1,8 +1,8 @@
 # Publishes a release when a v* tag is pushed: the kernel build's Image,
-# modules, initramfs and the scripts that pack them into a boot image. No
+# modules, initramfs, the scripts that pack them into a boot image, and a
+# compressed Ultramarine Linux 45 root filesystem image (root.img.zst). No
 # firmware, no stock DTB blob and no per-phone data: all of that comes from
-# the user's own phone, as docs/INSTALL.md describes. A root filesystem
-# image can join this later.
+# the user's own phone, as docs/INSTALL.md and the automated installer describe.
 name: Release
 
 on:
@@ -16,13 +16,60 @@ jobs:
   build:
     uses: ./.github/workflows/kernel.yml
 
-  release:
+  rootfs:
     needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Free runner disk space for rootfs build
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /usr/share/swift || true
+          df -h
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends             qemu-user-static binfmt-support podman uidmap slirp4netns zstd e2fsprogs
+          sudo /lib/systemd/systemd-binfmt || true
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc || true
+            sudo sh -c 'cat /usr/lib/binfmt.d/qemu-aarch64.conf > /proc/sys/fs/binfmt_misc/register'
+          fi
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: op9-kernel
+          path: kernel-out
+
+      - name: Build and compress Ultramarine 45 rootfs
+        run: |
+          mkdir -p work/mod-unpack rootfs-out
+          tar -I 'zstd -d' -xf kernel-out/modules-*.tar.zst -C work/mod-unpack
+          MODULES_DIR="$PWD/work/mod-unpack/lib/modules"             ROOTFS_IMG="$PWD/work/root.img"             scripts/build-rootfs.sh "$PWD/work"
+          zstd -T0 -19 -q -o rootfs-out/root.img.zst work/root.img
+          ls -lh rootfs-out/root.img.zst
+
+      - name: Upload rootfs artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: op9-rootfs
+          path: rootfs-out/root.img.zst
+          retention-days: 7
+
+  release:
+    needs: [build, rootfs]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: op9-kernel
+          path: out
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: op9-rootfs
           path: out
 
       # docs/releases/<tag>.md, when there is one, is the release's changelog
@@ -31,16 +78,25 @@ jobs:
           path: src
           sparse-checkout: docs/releases
 
+      - name: Refresh SHA256SUMS
+        run: |
+          (cd out && rm -f SHA256SUMS && sha256sum -- * > SHA256SUMS)
+          ls -lh out
+
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           krel=$(cat out/KERNEL_RELEASE)
           cat > notes.md <<NOTES
-          Kernel \`$krel\` for the OnePlus 9 Pro: \`Image\`, the modules, the initramfs and the
-          scripts that pack them into a boot image with your phone's own \`vendor_boot.img\`:
+          Kernel `$krel` and Ultramarine Linux 45 rootfs (`root.img.zst`) for the OnePlus 9 Pro:
+          `Image`, the modules, the initramfs, the rootfs image and the scripts that pack a boot
+          image with your phone's own `vendor_boot.img`:
 
               ./op9-boot-image.sh vendor_boot.img Image initramfs.gz op9-boot.img
+
+          Or use the automated GTK4 + libadwaita installer (`./installer/op9-installer`) or CLI
+          (`./installer/op9-installer-cli`).
 
           The firmware, the stock DTB blob and your phone's sensor calibration are not included
           and come from your phone. Follow the install guide for this tag; it erases the phone.
@@ -50,5 +106,4 @@ jobs:
             printf '\n' >> notes.md
             cat "$changes" >> notes.md
           fi
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "OnePlus 9 Pro kernel $krel ($GITHUB_REF_NAME)" --notes-file notes.md out/*
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag             --title "OnePlus 9 Pro kernel $krel ($GITHUB_REF_NAME)" --notes-file notes.md out/*

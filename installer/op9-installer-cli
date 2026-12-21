@@ -1,0 +1,14 @@
+#!/usr/bin/env python3
+"""Launch the CLI OnePlus 9 Pro Ultramarine Linux 45 installer."""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from op9_installer.cli import main
+
+if __name__ == "__main__":
+    raise SystemExit(main())

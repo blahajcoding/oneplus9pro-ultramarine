@@ -86,7 +86,7 @@ The custom kernel has `CONFIG_SECURITY_SELINUX` unset. The root filesystem there
 
 ## Getting started
 
-Follow [docs/INSTALL.md](docs/INSTALL.md). You'll need a Linux PC, an unlocked bootloader and
+Run the automated GTK4 + libadwaita installer (`./installer/op9-installer`, or `./installer/op9-installer-cli` for headless use — see [installer/README.md](installer/README.md)), which can either download a prebuilt release rootfs or build one locally (automatically spinning up a Fedora 45 Distrobox container on non-Fedora hosts). Or follow the manual steps in [docs/INSTALL.md](docs/INSTALL.md). You'll need a Linux PC, an unlocked bootloader and
 experience recovering a phone from fastboot, plus an `aarch64-linux-gnu` cross compiler if you
 build the kernel yourself rather than taking it from a release.
 

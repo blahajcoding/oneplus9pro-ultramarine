@@ -7,6 +7,17 @@
 
 **Never write to** `xbl`, `persist`, `modem`, the EFS partitions or `param`.
 
+## Automated installer
+
+For a guided workflow that pulls firmware over ADB (or uses a local folder), downloads a release `root.img.zst` or builds one locally (via Distrobox on non-Fedora hosts), injects firmware and sensor calibration, packs `op9-boot.img`, and runs `fastboot boot` / flashing, run:
+
+```sh
+./installer/op9-installer        # GTK4 + libadwaita GUI
+./installer/op9-installer-cli    # Headless CLI
+```
+
+See [installer/README.md](../installer/README.md) for dependencies and options. The manual steps below remain the reference.
+
 ## What you need
 
 - A OnePlus 9 Pro with an **unlocked bootloader**, running LineageOS with root, so you can copy firmware

@@ -61,3 +61,9 @@ jobs:
           for spec in rpm/specs/*.spec; do
             rpmspec --parse "$spec" >/dev/null
           done
+
+      - name: Installer Python syntax and unit tests
+        run: |
+          python3 -m py_compile installer/op9-installer installer/op9-installer-cli \
+            installer/op9_installer/*.py installer/tests/*.py
+          python3 -m unittest discover -s installer/tests -v
