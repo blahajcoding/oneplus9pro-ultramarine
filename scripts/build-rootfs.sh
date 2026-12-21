@@ -155,14 +155,5 @@ fi
 # Image
 rm -f "$IMG"
 truncate -s "$SIZE" "$IMG"
-mkfs.ext4 -F -L op9root "$IMG"
-if [ "$(id -u)" -eq 0 ]; then
-	mount -o loop "$IMG" "$MNT"
-	cp -a "$ROOTDIR/." "$MNT/"
-	umount "$MNT"
-else
-	sudo mount -o loop "$IMG" "$MNT"
-	sudo cp -a "$ROOTDIR/." "$MNT/"
-	sudo umount "$MNT"
-fi
+mkfs.ext4 -F -L op9root -d "$ROOTDIR" "$IMG"
 echo "Root filesystem image: $IMG"
