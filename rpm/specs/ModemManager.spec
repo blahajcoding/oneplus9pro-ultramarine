@@ -92,7 +92,9 @@ Headers and pkg-config files for the OnePlus 9 Pro libmm-glib.
 %{_libdir}/girepository-1.0/ModemManager-1.0.typelib
 
 %files glib-devel
+%{_includedir}/ModemManager/
 %{_includedir}/libmm-glib/
+%{_datadir}/dbus-1/interfaces/org.freedesktop.ModemManager1*.xml
 %{_libdir}/libmm-glib.so
 %{_libdir}/pkgconfig/ModemManager.pc
 %{_libdir}/pkgconfig/mm-glib.pc
