@@ -110,7 +110,6 @@ printf '%%s\n' '%{version}' > .tarball-version
 %license LICENSES/LGPL-2.1-or-later.txt
 %{_libdir}/libcamera.so.0.7*
 %{_libdir}/libcamera-base.so.0.7*
-%{_udevrulesdir}/70-libcamera.rules
 
 %files ipa
 %{_libdir}/libcamera/
