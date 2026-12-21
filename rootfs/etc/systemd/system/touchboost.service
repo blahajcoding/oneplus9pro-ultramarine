@@ -2,7 +2,7 @@
 Description=Raise CPU minimum clocks while the touchscreen is in use
 
 [Service]
-ExecStart=/usr/local/bin/touchboost
+ExecStart=/usr/bin/touchboost
 Restart=always
 RestartSec=2
 

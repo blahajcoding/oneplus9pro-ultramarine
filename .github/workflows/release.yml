@@ -2,7 +2,7 @@
 # modules, initramfs and the scripts that pack them into a boot image. No
 # firmware, no stock DTB blob and no per-phone data: all of that comes from
 # the user's own phone, as docs/INSTALL.md describes. A root filesystem
-# tarball can join this later.
+# image can join this later.
 name: Release
 
 on:

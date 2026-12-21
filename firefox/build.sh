@@ -34,7 +34,7 @@ make -j"$(nproc)" >/dev/null
 
 echo "--- built:"
 ls -la libavcodec/libavcodec.so.63 libavutil/libavutil.so.61
-echo "--- newest glibc needed (phone has 2.43):"
+echo "--- newest glibc needed (Fedora 45 has 2.44):"
 aarch64-linux-gnu-objdump -T libavcodec/libavcodec.so.63 libavutil/libavutil.so.61 |
 	grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -1
 echo "BUILD OK"

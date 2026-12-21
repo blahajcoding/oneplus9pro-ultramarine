@@ -230,6 +230,8 @@ auth token without that storage. The full write-up, including the RPMB UNIT ATTE
 6. Test an analog USB-C headset and a Bluetooth headset's microphone
 7. Judge the stock camera colours in daylight, tune the sunlight HBM thresholds outdoors, time the
    360 Hz touch rate, then improve camera quality and check video recording
-8. Add a user-facing NFC app (`neard` isn't in the Arch Linux ARM repos)
-9. Build the `userspace/` packages in CI on an ARM runner, so the install guide's package steps are
-   checked on every change
+8. Add a user-facing NFC app
+9. Replay the Ultramarine 45 root filesystem install on the phone, including SELinux remaining
+   disabled until the custom kernel and unlabeled firmware can be labelled cleanly
+10. Build the heavier patched RPMs (`wlroots`, `phoc`, `libcamera`, `ModemManager`) in CI on an
+    ARM runner

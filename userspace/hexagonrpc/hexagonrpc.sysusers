@@ -1,1 +1,4 @@
-u fastrpc - "FastRPC DSP file server" /
+# The SLPI file server runs as fastrpc. Terra's hexagonrpc package does not
+# create this user; Fedora's fastrpc-services package only creates the group.
+g fastrpc - -
+u fastrpc - "FastRPC DSP file server" / /usr/sbin/nologin

@@ -1,13 +1,11 @@
-# Arch Linux ARM on the OnePlus 9 Pro
+# Ultramarine Linux 45 on the OnePlus 9 Pro
 
-[![Kernel build](https://github.com/LuCiLuna/oneplus9pro-arch/actions/workflows/kernel.yml/badge.svg)](https://github.com/LuCiLuna/oneplus9pro-arch/actions/workflows/kernel.yml)
+Native Ultramarine Linux 45 / Fedora 45 aarch64 on the OnePlus 9 Pro
+(`lemonadep`, Snapdragon 888 / SM8350) with a mainline Linux 7.3 kernel, the
+Phosh phone interface and no Android underneath.
 
-Native Arch Linux ARM on the OnePlus 9 Pro (`lemonadep`, Snapdragon 888 / SM8350) with a
-mainline Linux 7.3 kernel, the Phosh phone interface and no Android underneath.
-
-This runs on one real phone. It isn't a polished distribution yet: releases carry a kernel that
-runs on every phone, but there's no installer or prebuilt root filesystem, and installing means
-wiping the phone.
+This runs on one real phone. It isn't a polished distribution yet: releases
+carry a kernel that runs on every phone, and installing means wiping the phone.
 
 ## ⚠️ Read this first
 
@@ -59,6 +57,9 @@ wiping the phone.
 | x86 games | 🟡 | Steam and Half-Life 2's Linux version run through the FEX emulator; Steam's interface is slow to start. Optional, see the [install guide](docs/INSTALL.md) |
 | Fingerprint | ❌ | Driven by TrustZone secure apps; the apps load on mainline but enroll hit a boot-time secure-storage wall, see [FINGERPRINT](docs/FINGERPRINT.md) |
 
+The hardware results above were measured on the earlier Arch Linux ARM bring-up of this same
+kernel and overlay. The Ultramarine 45 root filesystem still needs a full on-device replay.
+
 More detail is in [docs/STATUS.md](docs/STATUS.md).
 
 ## What's here
@@ -67,10 +68,11 @@ More detail is in [docs/STATUS.md](docs/STATUS.md).
 |---|---|
 | [`kernel/`](kernel) | 160 patches on Linux v7.3, the kernel config and a build script |
 | [`initramfs/`](initramfs) | The early boot environment, which provides a USB rescue shell |
-| [`rootfs/`](rootfs) | Config and services to copy onto Arch Linux ARM |
-| [`userspace/`](userspace) | PKGBUILDs and patches for libcamera, hexagonrpc, iio-sensor-proxy, phoc and wlroots, the modem services and FEX |
+| [`rootfs/`](rootfs) | Config and services to copy onto Ultramarine / Fedora 45 |
+| [`userspace/`](userspace) | Patches and plugin sources for the packages that need them |
+| [`rpm/`](rpm) | RPM specs and the build script for those packages |
 | [`firefox/`](firefox) | The FFmpeg patch and shim that give Firefox hardware video decoding, and its settings |
-| [`scripts/`](scripts) | Packing a boot image from a release and your phone's `vendor_boot.img`, and USB internet sharing |
+| [`scripts/`](scripts) | Root filesystem builder, boot image packing, and USB internet sharing |
 | [`tools/`](tools) | Source for helper tools |
 | [`docs/`](docs) | [Install guide](docs/INSTALL.md), [status](docs/STATUS.md) and [hardware notes](docs/HARDWARE.md) |
 
@@ -79,11 +81,14 @@ stock device tree blob the bootloader insists on, which the boot image script ta
 `vendor_boot.img`. Sensor calibration is specific to each phone, so it comes from your phone too.
 The Wi-Fi and Bluetooth addresses are read from the modem at boot.
 
+The custom kernel has `CONFIG_SECURITY_SELINUX` unset. The root filesystem therefore ships
+`SELINUX=disabled` so first boot is not blocked by unlabeled firmware, modules and overlay files.
+
 ## Getting started
 
 Follow [docs/INSTALL.md](docs/INSTALL.md). You'll need a Linux PC, an unlocked bootloader and
 experience recovering a phone from fastboot, plus an `aarch64-linux-gnu` cross compiler if you
-build the kernel yourself rather than taking it from a [release](https://github.com/LuCiLuna/oneplus9pro-arch/releases).
+build the kernel yourself rather than taking it from a release.
 
 ## Contributing
 
@@ -111,7 +116,7 @@ This builds on other people's work, and their authorship is kept in the patches:
   [sc7280-mainline](https://gitlab.com/sc7280-mainline) for the Fairphone 5
 - **postmarketOS** for `81voltd` and `mobile-config-firefox`, and **linux-msm** for `rmtfs`,
   `tqftpserv`, `qrtr` and `hexagonrpc`
-- The Linux, Arch Linux ARM, postmarketOS, Phosh, libcamera and linux-msm communities
+- The Linux, Ultramarine, Fedora, Terra, postmarketOS, Phosh, libcamera and linux-msm communities
 
 ## License
 

@@ -1,0 +1,53 @@
+#!/bin/bash
+# GNU tar replacement used when qemu-user makes tar extract fail with ENOSYS.
+# rpm's rpmuncompress calls /usr/bin/tar, so this has to sit on that path.
+set -euo pipefail
+extract=0
+list=0
+archive=
+directory=
+args=("$@")
+i=0
+while [ $i -lt ${#args[@]} ]; do
+	a=${args[$i]}
+	case $a in
+		--extract) extract=1 ;;
+		--list) list=1 ;;
+		--file) i=$((i+1)); archive=${args[$i]} ;;
+		--directory) i=$((i+1)); directory=${args[$i]} ;;
+		-C) i=$((i+1)); directory=${args[$i]} ;;
+		-f) i=$((i+1)); archive=${args[$i]} ;;
+		-*)
+			case $a in
+				*x*) extract=1 ;;
+			esac
+			case $a in
+				*t*) list=1 ;;
+			esac
+			;;
+		*)
+			[ -z "$archive" ] && archive=$a
+			;;
+	esac
+	i=$((i+1))
+done
+if [ "$extract" = 1 ] || [ "$list" = 1 ]; then
+	pytar=${OP9_PYTAR:-}
+	if [ -z "$pytar" ]; then
+		here=$(dirname "$(realpath "$0")")
+		if [ -x "$here/pytar" ]; then
+			pytar=$here/pytar
+		elif [ -x /usr/bin/pytar ]; then
+			pytar=/usr/bin/pytar
+		else
+			echo "tar-wrapper: pytar not found" >&2
+			exit 1
+		fi
+	fi
+	cmd=(python3 "$pytar")
+	[ "$extract" = 1 ] && cmd+=(-x) || cmd+=(-t)
+	[ -n "$archive" ] && cmd+=(-f "$archive")
+	[ -n "$directory" ] && cmd+=(-C "$directory")
+	exec "${cmd[@]}"
+fi
+exec /usr/bin/tar.gnu "$@"

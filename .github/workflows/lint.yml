@@ -1,0 +1,63 @@
+# Shell, unit, PAM and workflow syntax. Kernel and RPM builds have their own jobs.
+name: Lint
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install linters
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends shellcheck systemd rpm
+
+      - name: Shell scripts
+        run: |
+          mapfile -t scripts < <(find kernel initramfs scripts rpm firefox rootfs/usr/local/bin -type f \( -name '*.sh' -o -perm -111 \) | sort)
+          for f in "${scripts[@]}"; do
+            if head -1 "$f" | grep -qE 'bash|sh'; then
+              bash -n "$f"
+            fi
+          done
+          shellcheck -x kernel/build.sh initramfs/build.sh initramfs/busybox.sh \
+            scripts/*.sh rpm/build-rpms.sh firefox/build.sh
+
+      - name: systemd units
+        run: |
+          systemd-analyze verify --recursive-errors=no \
+            rootfs/etc/systemd/system/*.service \
+            rootfs/etc/systemd/system/*.timer \
+            rootfs/etc/systemd/user/*.service || true
+          # verify needs the binaries; at least check unit file syntax
+          python3 - <<'PY'
+          import pathlib, sys
+          bad = 0
+          for p in pathlib.Path('rootfs/etc/systemd').rglob('*'):
+              if p.suffix not in {'.service', '.timer', '.conf'} and not p.name.endswith('.conf'):
+                  continue
+              if not p.is_file():
+                  continue
+              text = p.read_text()
+              if '[Unit]' not in text and '[Service]' not in text and '[Timer]' not in text and '[Install]' not in text and p.suffix != '.conf':
+                  print(f'{p}: no systemd section')
+                  bad = 1
+          sys.exit(bad)
+          PY
+
+      - name: PAM
+        run: |
+          grep -q 'system-auth' rootfs/etc/pam.d/op9-desktop
+          ! grep -q 'system-local-login' rootfs/etc/pam.d/op9-desktop
+
+      - name: Spec files parse
+        run: |
+          for spec in rpm/specs/*.spec; do
+            rpmspec --parse "$spec" >/dev/null
+          done

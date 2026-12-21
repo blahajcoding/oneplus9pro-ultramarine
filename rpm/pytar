@@ -1,0 +1,59 @@
+#!/usr/bin/python3
+# Minimal tar replacement for rpmbuild %setup under qemu-user, where GNU tar's
+# openat/mkdirat path returns ENOSYS. Supports -x, -t, -z, -j, -J, -f, -C.
+import os
+import sys
+import tarfile
+
+def main(argv):
+    mode = None
+    archive = None
+    directory = None
+    args = argv[1:]
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-x", "-xf", "-xzf", "-xjf", "-xJf", "--extract"):
+            mode = "x"
+            if a.endswith("f") and a != "-xf" and len(a) > 2:
+                pass
+        elif a in ("-t", "-tf", "-tzf", "-tjf", "-tJf", "--list"):
+            mode = "t"
+        elif a in ("-f", "--file"):
+            i += 1
+            archive = args[i]
+        elif a.startswith("-f") and a != "-f":
+            archive = a[2:]
+        elif a in ("-C", "--directory"):
+            i += 1
+            directory = args[i]
+        elif a.startswith("-C") and a != "-C":
+            directory = a[2:]
+        elif a.startswith("-") and "f" in a:
+            # clustered flags such as -xzf
+            if "x" in a:
+                mode = "x"
+            if "t" in a:
+                mode = "t"
+            if a.endswith("f") and i + 1 < len(args) and not args[i + 1].startswith("-"):
+                i += 1
+                archive = args[i]
+        elif not a.startswith("-") and archive is None:
+            archive = a
+        i += 1
+    if mode is None:
+        sys.stderr.write("pytar: need -x or -t\n")
+        return 2
+    if directory:
+        os.chdir(directory)
+    opener = tarfile.open(archive, "r:*") if archive else tarfile.open(fileobj=sys.stdin.buffer, mode="r|*")
+    with opener as tf:
+        if mode == "t":
+            for m in tf.getmembers():
+                print(m.name)
+        else:
+            tf.extractall(".")
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

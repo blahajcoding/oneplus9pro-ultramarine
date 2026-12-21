@@ -7,17 +7,21 @@ warn() {
 	echo "<2>op9-boot-successful: $*" > /dev/kmsg 2>/dev/null
 }
 slot=$(sed -n "s/.*androidboot.slot_suffix=_\([ab]\).*/\1/p" /proc/cmdline)
-if [ ! -x /usr/local/bin/op9-slot ]; then
-	warn "/usr/local/bin/op9-slot is missing, so slot ${slot:-?} is NOT marked successful." \
-	     "The bootloader will switch slots after a few boots. Build it from tools/op9-slot.c."
+OP9_SLOT=
+for c in /usr/bin/op9-slot /usr/local/bin/op9-slot; do
+	[ -x "$c" ] && OP9_SLOT=$c && break
+done
+if [ -z "$OP9_SLOT" ]; then
+	warn "op9-slot is missing, so slot ${slot:-?} is NOT marked successful." \
+	     "The bootloader will switch slots after a few boots. Install op9-tools or build tools/op9-slot.c."
 	exit 1
 fi
 # Booted through UEFI (a UEFI image flashed to boot_a/boot_b, such as one that loads
 # systemd-boot): the kernel gets no androidboot.slot_suffix, but ABL always boots the active
 # slot, so that is the one to mark.
 if [ -z "$slot" ] && [ -d /sys/firmware/efi ]; then
-	slot=$(/usr/local/bin/op9-slot show | sed -n "s/^boot_\([ab]\) .* active=1 .*/\1/p")
+	slot=$("$OP9_SLOT" show | sed -n "s/^boot_\([ab]\) .* active=1 .*/\1/p")
 	[ "$(printf "%s" "$slot" | wc -c)" = 1 ] || slot=
 fi
 [ -n "$slot" ] || { warn "cannot tell which slot booted (no androidboot.slot_suffix, no single active slot)"; exit 1; }
-/usr/local/bin/op9-slot mark-successful "$slot" --write || { warn "marking slot $slot failed"; exit 1; }
+"$OP9_SLOT" mark-successful "$slot" --write || { warn "marking slot $slot failed"; exit 1; }
