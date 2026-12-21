@@ -10,6 +10,7 @@ Patch0:         phoc-op9.patch
 
 BuildRequires:  gcc
 BuildRequires:  meson
+BuildRequires:  gettext
 BuildRequires:  pkgconfig(gio-2.0)
 BuildRequires:  pkgconfig(gnome-desktop-3.0)
 BuildRequires:  pkgconfig(gobject-2.0)
@@ -34,20 +35,23 @@ patches. Built against the matching patched wlroots.
 %autosetup -p1 -n %{name}-%{version}
 
 %build
-%meson -Dembed-wlroots=disabled -Dman=false
+# Man pages stay off: phoc's man option needs rst2man, and the default is false.
+%meson -Dembed-wlroots=disabled -Dman=false -Dtests=false
 %meson_build
 
 %install
 %meson_install
+%find_lang %{name}
 
-%files
-%license COPYING
+%files -f %{name}.lang
+%license LICENSES/GPL-3.0-or-later.txt LICENSES/LGPL-2.1-or-later.txt LICENSES/MIT.txt
 %doc README.md
 %{_bindir}/phoc
+%{_bindir}/phoc-outputs-states
 %{_datadir}/applications/mobi.phosh.Phoc.desktop
 %{_datadir}/glib-2.0/schemas/mobi.phosh.phoc.gschema.xml
-%{_datadir}/man/man1/phoc.1*
-%{_datadir}/doc/phoc/
+%{_datadir}/icons/hicolor/symbolic/apps/mobi.phosh.Phoc.svg
+%{_datadir}/phoc/
 
 %changelog
 * Mon Dec 21 2026 OnePlus 9 Pro Ultramarine port <op9@localhost> - 0.57.0-100.op9

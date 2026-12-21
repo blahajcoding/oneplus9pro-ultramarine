@@ -115,9 +115,20 @@ Phosh runs as UID 1000. To use another account, change `User=` in `/etc/systemd/
 
 If you would rather assemble the tree by hand, create an 8 GB ext4 image labelled `op9root`,
 bootstrap Fedora 45 aarch64 with `dnf --installroot`, install `ultramarine-release`,
-`ultramarine-repos` and `terra-release`, then the packages in `scripts/rootfs-packages.txt` and
-the RPMs from `rpm/build-rpms.sh`. Copy `rootfs/` over the tree and install the kernel modules
-under `/usr/lib/modules`.
+`ultramarine-repos` and `terra-release`, then the packages in `scripts/rootfs-packages.txt`.
+Build the local RPMs and install those on top, then lock them so a later upgrade cannot put
+the unpatched distro packages back:
+
+```sh
+rpm/build-rpms.sh work/rpms
+sudo dnf --installroot=/mnt/op9 install -y work/rpms/*.rpm
+sudo chroot /mnt/op9 dnf versionlock add \
+    wlroots phoc libcamera libcamera-ipa libcamera-tools libcamera-gstreamer \
+    libcamera-v4l2 iio-sensor-proxy ModemManager ModemManager-glib \
+    hexagonrpc hexagonrpc-libs 81voltd op9-tools phosh-op9-quick-settings
+```
+
+Copy `rootfs/` over the tree and install the kernel modules under `/usr/lib/modules`.
 
 ### Firmware
 
@@ -190,15 +201,23 @@ The builder already enabled Phosh, NetworkManager, the modem services, `op9-slot
 If you assembled the tree by hand:
 
 ```sh
-sudo dnf install -y phosh phoc phosh-mobile-settings stevia gnome-console gnome-control-center \
+sudo dnf install -y phosh phosh-mobile-settings stevia gnome-console gnome-control-center \
     gnome-keyring NetworkManager mesa-dri-drivers mesa-vulkan-drivers pipewire-plugin-libcamera \
-    libcamera libcamera-ipa libcamera-tools snapshot firefox iw alsa-utils atheros-firmware \
-    bluez feedbackd zram-generator systemd-networkd libssc hexagonrpc
+    snapshot firefox iw alsa-utils atheros-firmware bluez feedbackd zram-generator \
+    systemd-networkd libssc
+sudo dnf install -y /path/to/rpms/*.rpm
+sudo dnf versionlock add \
+    wlroots phoc libcamera libcamera-ipa libcamera-tools libcamera-gstreamer \
+    libcamera-v4l2 iio-sensor-proxy ModemManager ModemManager-glib \
+    hexagonrpc hexagonrpc-libs 81voltd op9-tools phosh-op9-quick-settings
 sudo systemctl enable phosh NetworkManager systemd-networkd bluetooth touchboost rtc-offset \
     rtc-offset-save.timer op9-boot-successful op9-addresses systemd-pstore op9-lockup-watch \
     op9-sunlight-hbm
 sudo systemctl set-default graphical.target
 ```
+
+The local RPMs replace the stock `phoc`, `wlroots`, `libcamera*`, `iio-sensor-proxy`,
+`ModemManager` and `hexagonrpc` packages, and they provide `op9-tools` and `81voltd`.
 
 `zram-generator` reads `/etc/systemd/zram-generator.conf` from `rootfs/` and gives the phone about
 5.4 GB of compressed swap in RAM from the next boot, which doesn't wear the flash. Without any swap,

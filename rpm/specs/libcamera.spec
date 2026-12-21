@@ -21,10 +21,15 @@ BuildRequires:  python3-devel
 BuildRequires:  pkgconfig(glib-2.0)
 BuildRequires:  pkgconfig(gnutls)
 BuildRequires:  pkgconfig(libdrm)
+BuildRequires:  pkgconfig(libdw)
 BuildRequires:  pkgconfig(libelf)
 BuildRequires:  pkgconfig(libunwind)
-BuildRequires:  pkgconfig(libyaml-0.1)
+BuildRequires:  pkgconfig(yaml-0.1)
 BuildRequires:  pkgconfig(libyuv)
+BuildRequires:  SDL2-devel
+BuildRequires:  libevent-devel
+BuildRequires:  libjpeg-turbo-devel
+BuildRequires:  libtiff-devel
 BuildRequires:  pkgconfig(libudev)
 BuildRequires:  pkgconfig(egl)
 BuildRequires:  pkgconfig(glesv2)
@@ -34,9 +39,10 @@ BuildRequires:  pkgconfig(gstreamer-video-1.0)
 BuildRequires:  pkgconfig(gstreamer-allocators-1.0)
 BuildRequires:  systemd-devel
 
-# Keep the IPA modules from being stripped after they are signed.
-%global __os_install_post %{__os_install_post} \
-    /usr/lib/rpm/check-rpaths || true
+# IPA modules are signed at build time. Stripping invalidates those signatures.
+%global __os_install_post %{nil}
+%global __strip /bin/true
+%global debug_package %{nil}
 
 %description
 libcamera 0.7.2 with OnePlus 9 Pro sensor helpers, software-ISP colour
@@ -47,7 +53,7 @@ Summary:        Image processing algorithms for libcamera (OnePlus 9 Pro)
 Requires:       %{name}%{?_isa} = %{version}-%{release}
 
 %description ipa
-Signed IPA modules for the OnePlus 9 Pro libcamera build.
+Signed IPA modules and proxy workers for the OnePlus 9 Pro libcamera build.
 
 %package devel
 Summary:        Development files for libcamera
@@ -69,6 +75,13 @@ Requires:       %{name}%{?_isa} = %{version}-%{release}
 
 %description gstreamer
 GStreamer libcamerasrc from the OnePlus 9 Pro libcamera build.
+
+%package v4l2
+Summary:        V4L2 compatibility layer for libcamera
+Requires:       %{name}%{?_isa} = %{version}-%{release}
+
+%description v4l2
+libcamerify and the V4L2 compatibility preload library.
 
 %prep
 %autosetup -p1 -n %{name}-v%{version}
@@ -92,16 +105,17 @@ printf '%%s\n' '%{version}' > .tarball-version
 
 %install
 %meson_install
-# Fedora ships libcamera-bug-report in libcamera-tools; keep it.
 
 %files
 %license LICENSES/LGPL-2.1-or-later.txt
 %{_libdir}/libcamera.so.0.7*
 %{_libdir}/libcamera-base.so.0.7*
-%{_libdir}/udev/rules.d/70-libcamera.rules
+%{_udevrulesdir}/70-libcamera.rules
 
 %files ipa
 %{_libdir}/libcamera/
+%dir %{_libexecdir}/libcamera
+%{_libexecdir}/libcamera/*_ipa_proxy
 %{_datadir}/libcamera/
 
 %files devel
@@ -117,6 +131,10 @@ printf '%%s\n' '%{version}' > .tarball-version
 
 %files gstreamer
 %{_libdir}/gstreamer-1.0/libgstlibcamera.so
+
+%files v4l2
+%{_bindir}/libcamerify
+%{_libexecdir}/libcamera/v4l2-compat.so
 
 %changelog
 * Mon Dec 21 2026 OnePlus 9 Pro Ultramarine port <op9@localhost> - 0.7.2-100.op9

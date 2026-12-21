@@ -7,10 +7,12 @@ License:        MIT
 URL:            https://gitlab.freedesktop.org/wlroots/wlroots
 Source0:        %{url}/-/archive/%{version}/%{name}-%{version}.tar.gz
 Patch0:         0001-Revert-layer-shell-error-on-0-dimension-without-anch.patch
+Patch1:         0002-libinput-ignore-camera-lens-cover-switch.patch
 
 BuildRequires:  gcc
 BuildRequires:  meson
 BuildRequires:  glslang
+BuildRequires:  pkgconfig(hwdata)
 BuildRequires:  pkgconfig(libdisplay-info)
 BuildRequires:  pkgconfig(libdrm)
 BuildRequires:  pkgconfig(egl)
@@ -36,7 +38,6 @@ BuildRequires:  vulkan-headers
 
 # Phosh's home bar still requests a 0-height layer surface without both
 # anchors. Stock wlroots 0.20.2 rejects that and Phosh crashes.
-Provides:       libwlroots-0.20.so.%{version}()(64bit)
 
 %description
 wlroots 0.20.2 with the OnePlus 9 Pro layer-shell revert. The Release tag

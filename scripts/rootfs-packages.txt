@@ -100,6 +100,8 @@ phosh-op9-quick-settings
 libcamera
 libcamera-ipa
 libcamera-tools
+libcamera-gstreamer
+libcamera-v4l2
 wlroots
 
 # Optional stacks the install guide documents; installed so first boot can use them

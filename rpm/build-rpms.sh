@@ -24,33 +24,34 @@ need rpmbuild
 need curl
 need gcc
 
-# qemu-user GNU tar can fail with ENOSYS on extract. Prefer a Python extractor
-# when a trivial unpack fails.
+# qemu-user GNU tar can fail with ENOSYS on extract. Keep any replacement in a
+# private directory: never rewrite /usr/bin/tar on the host or the phone.
 TAR_DEFINE=()
-if ! tar --version >/dev/null 2>&1; then
-	:
-fi
 probe=$(mktemp -d)
 mkdir -p "$probe/src/a"
 echo ok > "$probe/src/a/b"
-tar -czf "$probe/t.tgz" -C "$probe/src" a
+/usr/bin/tar -czf "$probe/t.tgz" -C "$probe/src" a
 mkdir -p "$probe/out"
-if ! tar -xzf "$probe/t.tgz" -C "$probe/out" 2>/dev/null; then
-	echo "GNU tar extract failed; installing rpm/tar-wrapper"
+if ! /usr/bin/tar -xzf "$probe/t.tgz" -C "$probe/out" 2>/dev/null; then
+	echo "GNU tar extract failed; using a private tar wrapper"
 	need python3
 	chmod +x "$HERE/pytar" "$HERE/tar-wrapper"
-	if [ -w /usr/bin/tar ] || [ "$(id -u)" = 0 ]; then
-		[ -e /usr/bin/tar.gnu ] || cp -a /usr/bin/tar /usr/bin/tar.gnu
-		cp "$HERE/tar-wrapper" /usr/bin/tar
-		cp "$HERE/pytar" /usr/bin/pytar
-		chmod 755 /usr/bin/tar /usr/bin/pytar
-	else
-		mkdir -p "$HERE/.bin"
-		cp "$HERE/tar-wrapper" "$HERE/.bin/tar"
-		chmod 755 "$HERE/.bin/tar"
-		export PATH="$HERE/.bin:$PATH"
-	fi
-	TAR_DEFINE=(--define "__tar $HERE/tar-wrapper")
+	WRAP=${TMPDIR:-/tmp}/op9-tar-bin
+	mkdir -p "$WRAP"
+	cp "$HERE/tar-wrapper" "$WRAP/tar"
+	cp "$HERE/pytar" "$WRAP/pytar"
+	chmod 755 "$WRAP/tar" "$WRAP/pytar"
+	export PATH="$WRAP:$PATH"
+	export OP9_REAL_TAR=/usr/bin/tar
+	export OP9_PYTAR="$WRAP/pytar"
+	# Fedora 45 %setup calls rpmuncompress, which expands %{__tar} from its own
+	# macro load and ignores rpmbuild --define. A private HOME macro file is
+	# what rpmuncompress actually reads.
+	MACROHOME=${TMPDIR:-/tmp}/op9-rpm-home
+	mkdir -p "$MACROHOME"
+	printf '%%__tar %s\n' "$WRAP/tar" > "$MACROHOME/.rpmmacros"
+	export HOME="$MACROHOME"
+	TAR_DEFINE=(--define "__tar $WRAP/tar")
 fi
 rm -rf "$probe"
 
