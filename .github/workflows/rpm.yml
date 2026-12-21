@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   lint-and-build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -26,12 +26,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends \
-            rpm rpmlint qemu-user-static binfmt-support podman uidmap slirp4netns
-          sudo /lib/systemd/systemd-binfmt || true
-          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc || true
-            sudo sh -c 'cat /usr/lib/binfmt.d/qemu-aarch64.conf > /proc/sys/fs/binfmt_misc/register'
-          fi
+            rpm rpmlint podman uidmap slirp4netns
 
       - name: Parse spec files
         run: |

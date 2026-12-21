@@ -34,7 +34,7 @@ jobs:
   rootfs:
     needs: build
     if: ${{ always() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.kernel_run_id != '')) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -47,12 +47,7 @@ jobs:
       - name: Install host tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -yq --no-install-recommends             qemu-user-static binfmt-support podman uidmap slirp4netns zstd e2fsprogs
-          sudo /lib/systemd/systemd-binfmt || true
-          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
-            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc || true
-            sudo sh -c 'cat /usr/lib/binfmt.d/qemu-aarch64.conf > /proc/sys/fs/binfmt_misc/register'
-          fi
+          sudo apt-get install -yq --no-install-recommends podman uidmap slirp4netns zstd e2fsprogs
 
       - uses: actions/download-artifact@v4
         if: ${{ inputs.kernel_run_id == '' }}
@@ -72,7 +67,7 @@ jobs:
         run: |
           mkdir -p work/mod-unpack rootfs-out
           tar -I 'zstd -d' -xf kernel-out/modules-*.tar.zst -C work/mod-unpack
-          MODULES_DIR="$PWD/work/mod-unpack/lib/modules"             ROOTFS_IMG="$PWD/work/root.img"             scripts/build-rootfs.sh "$PWD/work"
+          MODULES_DIR="$PWD/work/mod-unpack/lib/modules"             ROOTFS_IMG="$PWD/work/root.img"             CONTAINER=1             scripts/build-rootfs.sh "$PWD/work"
           zstd -T0 -19 -q -o rootfs-out/root.img.zst work/root.img
           ls -lh rootfs-out/root.img.zst
 
