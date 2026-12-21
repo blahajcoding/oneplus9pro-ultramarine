@@ -83,8 +83,8 @@ Headers and pkg-config files for the OnePlus 9 Pro libmm-glib.
 %{_datadir}/bash-completion/completions/mmcli
 %{_mandir}/man1/mmcli.1*
 %{_mandir}/man8/ModemManager.8*
-%{_iconsdir}/hicolor/22x22/apps/ModemManager.png
-%{_localedir}/*/LC_MESSAGES/ModemManager.mo
+%{_datadir}/icons/hicolor/22x22/apps/ModemManager.png
+%{_datadir}/locale/*/LC_MESSAGES/ModemManager.mo
 
 %files glib
 %license COPYING.LIB
