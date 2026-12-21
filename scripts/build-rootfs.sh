@@ -62,7 +62,9 @@ fi
 command -v dnf >/dev/null || { echo "dnf is required inside the aarch64 build environment" >&2; exit 1; }
 
 if [ "${SKIP_RPMS:-0}" != 1 ]; then
-	dnf -y install https://repos.fyralabs.com/terra45/terra-release-45-6.noarch.rpm || true
+	dnf -y --repofrompath=terra,https://repos.fyralabs.com/terra45 \
+		--setopt=terra.gpgcheck=0 \
+		install terra-release
 	dnf -y install rpm-build gcc gcc-c++ meson ninja-build git curl tar xz bzip2 \
 		systemd-rpm-macros pkgconf-pkg-config \
 		wayland-devel wayland-protocols-devel libdrm-devel libinput-devel hwdata-devel \
@@ -86,10 +88,11 @@ dnf -y --installroot="$ROOTDIR" --releasever=45 \
 	--setopt=install_weak_deps=False \
 	install fedora-release-container filesystem dnf5
 dnf -y --installroot="$ROOTDIR" --releasever=45 \
-	install \
-	https://repos.fyralabs.com/um45/ultramarine-release-45-14.um45.noarch.rpm \
-	https://repos.fyralabs.com/um45/ultramarine-repos-45-3.um45.noarch.rpm \
-	https://repos.fyralabs.com/terra45/terra-release-45-6.noarch.rpm
+	--repofrompath=um45,https://repos.fyralabs.com/um45 \
+	--repofrompath=terra,https://repos.fyralabs.com/terra45 \
+	--setopt=um45.gpgcheck=0 \
+	--setopt=terra.gpgcheck=0 \
+	install --allowerasing ultramarine-release ultramarine-repos terra-release
 
 mapfile -t pkgs < <(grep -vE '^(#|$)' "$HERE/rootfs-packages.txt")
 dnf -y --installroot="$ROOTDIR" --releasever=45 \
