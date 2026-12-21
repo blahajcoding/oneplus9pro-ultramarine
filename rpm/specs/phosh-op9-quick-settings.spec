@@ -10,6 +10,7 @@ Source1:        meson_options.txt
 Source2:        op9-quick-setting.c
 Source3:        quick-setting.plugin.in
 %global phosh_version 0.57.0
+%global _vpath_srcdir src
 Source4:        https://sources.phosh.mobi/releases/phosh/phosh-%{phosh_version}.tar.xz
 
 BuildRequires:  gcc
@@ -30,7 +31,7 @@ cp %{SOURCE0} %{SOURCE1} %{SOURCE2} %{SOURCE3} src/
 tar -xf %{SOURCE4}
 
 %build
-%meson --sourcedir=src -Dphosh_src=%{_builddir}/phosh-%{phosh_version}
+%meson -Dphosh_src=%{_builddir}/phosh-%{phosh_version}
 %meson_build
 
 %install
