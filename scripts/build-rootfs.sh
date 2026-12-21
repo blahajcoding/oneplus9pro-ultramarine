@@ -82,6 +82,12 @@ dnf -y --installroot="$ROOTDIR" --releasever=45 --use-host-config \
 	--setopt=op9-terra.gpgcheck=0 \
 	install --allowerasing ultramarine-release ultramarine-repos terra-release
 
+# Host dnf5 --installroot resolves file:///etc/pki/rpm-gpg/* against the host.
+if [ -d "$ROOTDIR/etc/pki/rpm-gpg" ]; then
+	mkdir -p /etc/pki/rpm-gpg
+	cp -an "$ROOTDIR/etc/pki/rpm-gpg/." /etc/pki/rpm-gpg/
+fi
+
 mapfile -t pkgs < <(grep -vE '^(#|$)' "$HERE/rootfs-packages.txt")
 dnf -y --installroot="$ROOTDIR" --releasever=45 \
 	--setopt=install_weak_deps=False \
