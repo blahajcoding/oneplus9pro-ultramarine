@@ -24,7 +24,9 @@ BuildRequires:  pkgconfig(qrtr-glib)
 BuildRequires:  pkgconfig(libsystemd)
 BuildRequires:  pkgconfig(polkit-gobject-1)
 BuildRequires:  systemd-rpm-macros
-BuildRequires:  bash-completion
+BuildRequires:  pkgconfig(bash-completion)
+BuildRequires:  gettext
+BuildRequires:  libxslt
 Requires:       %{name}-glib%{?_isa} = %{version}-%{release}
 Requires:       libqmi-utils
 Requires:       libmbim-utils
