@@ -72,10 +72,10 @@ fi
 
 # Bootstrap a minimal tree, switch it to Ultramarine + Terra, then install
 # the phone package set and the local RPMs.
-dnf -y --installroot="$ROOTDIR" --releasever=45 \
+dnf -y --installroot="$ROOTDIR" --releasever=45 --use-host-config \
 	--setopt=install_weak_deps=False \
 	install fedora-release-container filesystem dnf5
-dnf -y --installroot="$ROOTDIR" --releasever=45 \
+dnf -y --installroot="$ROOTDIR" --releasever=45 --use-host-config \
 	--repofrompath=um45,https://repos.fyralabs.com/um45 \
 	--repofrompath=terra,https://repos.fyralabs.com/terra45 \
 	--setopt=um45.gpgcheck=0 \
@@ -85,7 +85,7 @@ dnf -y --installroot="$ROOTDIR" --releasever=45 \
 mapfile -t pkgs < <(grep -vE '^(#|$)' "$HERE/rootfs-packages.txt")
 dnf -y --installroot="$ROOTDIR" --releasever=45 \
 	--setopt=install_weak_deps=False \
-	install "${pkgs[@]}" "$RPMS/"*.rpm
+	install --allowerasing "${pkgs[@]}" "$RPMS/"*.rpm
 
 # Overlay, modules, users, services
 cp -a "$ROOT/rootfs/." "$ROOTDIR/"
