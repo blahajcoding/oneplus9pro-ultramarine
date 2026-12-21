@@ -65,20 +65,8 @@ if [ "${SKIP_RPMS:-0}" != 1 ]; then
 	dnf -y --repofrompath=terra,https://repos.fyralabs.com/terra45 \
 		--setopt=terra.gpgcheck=0 \
 		install terra-release
-	dnf -y install rpm-build gcc gcc-c++ meson ninja-build git curl tar xz bzip2 \
-		systemd-rpm-macros pkgconf-pkg-config \
-		wayland-devel wayland-protocols-devel libdrm-devel libinput-devel hwdata-devel \
-		libxkbcommon-devel libdisplay-info-devel libliftoff-devel pixman-devel \
-		libseat-devel systemd-devel vulkan-loader-devel vulkan-headers glslang \
-		lcms2-devel xcb-util-errors-devel xcb-util-renderutil-devel \
-		xcb-util-wm-devel gnome-desktop3-devel gmobile-devel libxcb-devel \
-		cairo-devel pango-devel glib2-devel openssl gnutls-devel libyaml-devel \
-		libyuv-devel elfutils-devel libevent-devel libjpeg-turbo-devel libtiff-devel SDL2-devel \
-		python3-jinja2 python3-ply python3-pyyaml python3-devel \
-		gstreamer1-devel gstreamer1-plugins-base-devel libssc-devel \
-		ModemManager-glib-devel libqmi-devel libmbim-devel libqrtr-glib-devel \
-		vala gobject-introspection-devel polkit-devel phosh-devel gtk3-devel \
-		libhandy-devel
+	# Each spec's BuildRequires are installed by rpm/build-rpms.sh with dnf builddep.
+	dnf -y install rpm-build 'dnf5-command(builddep)' gcc git curl tar xz bzip2 python3
 	"$ROOT/rpm/build-rpms.sh" "$RPMS"
 fi
 

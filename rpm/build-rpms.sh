@@ -118,8 +118,24 @@ for spec in "${ORDER[@]}"; do
 		continue
 	fi
 	copy_sources "$spec"
+	# Install this spec's BuildRequires from the enabled repos (Fedora, Terra).
+	if [ "${AUTO_BUILDDEP:-1}" = 1 ] && [ "$(id -u)" = 0 ] && command -v dnf >/dev/null; then
+		dnf -y builddep "$TOP/SPECS/$spec"
+	fi
 	echo "===== building $spec ====="
 	rpmbuild -ba --define "_topdir $TOP" "${TAR_DEFINE[@]}" "$TOP/SPECS/$spec"
+	# Later specs in ORDER build against libraries built here, so install the
+	# freshly built packages instead of letting builddep pull the distro's:
+	# phoc needs pkgconfig(wlroots-0.20), 81voltd needs pkgconfig(mm-glib).
+	case "$spec" in
+		wlroots.spec | ModemManager.spec)
+			if [ "${INSTALL_BUILT_DEVEL:-1}" = 1 ] && [ "$(id -u)" = 0 ] && command -v dnf >/dev/null; then
+				mapfile -t built < <(find "$TOP/RPMS" -name "${spec%.spec}-*.rpm" ! -name '*debug*' | sort)
+				[ "${#built[@]}" -gt 0 ] || { echo "no RPMs built for $spec" >&2; exit 1; }
+				dnf -y install --allowerasing "${built[@]}"
+			fi
+			;;
+	esac
 done
 
 find "$TOP/RPMS" -name '*.rpm' ! -name '*debug*' -exec cp -a {} "$OUT/" \;
