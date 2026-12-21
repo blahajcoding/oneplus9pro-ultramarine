@@ -53,8 +53,8 @@ jobs:
 
       - name: PAM
         run: |
-          grep -q 'system-auth' rootfs/etc/pam.d/op9-desktop
-          ! grep -q 'system-local-login' rootfs/etc/pam.d/op9-desktop
+          grep -q 'include[[:space:]]\+system-auth' rootfs/etc/pam.d/op9-desktop
+          ! grep -q 'include[[:space:]]\+system-local-login' rootfs/etc/pam.d/op9-desktop
 
       - name: Spec files parse
         run: |

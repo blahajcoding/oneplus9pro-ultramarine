@@ -1,5 +1,5 @@
 #%PAM-1.0
-# Fedora/Ultramarine have no system-local-login. Use the standard stacks.
+# Fedora and Ultramarine use the standard system-auth and postlogin stacks.
 auth       include      system-auth
 account    include      system-auth
 password   include      system-auth
