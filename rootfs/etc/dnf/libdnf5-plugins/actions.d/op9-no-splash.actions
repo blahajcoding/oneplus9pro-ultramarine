@@ -1,0 +1,3 @@
+# Rerun the splash overrides after package transactions, the DNF5
+# replacement for the old pacman hook.
+post_transaction::::/usr/local/bin/op9-no-splash --hook

@@ -3,6 +3,7 @@
 *.img
 *.ko
 *.o
+*.rpm
 __pycache__/
 
 # Never commit firmware, partition dumps or per-device data

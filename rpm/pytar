@@ -1,0 +1,110 @@
+#!/usr/bin/python3
+# tar replacement used when GNU tar extract fails under qemu-user.
+# Honours -x/-t/-c, -f, -C, -z/-j/-J, and --strip-components.
+import os
+import sys
+import tarfile
+
+def parse(argv):
+    mode = None
+    archive = None
+    directory = None
+    strip = 0
+    args = list(argv[1:])
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a in ("-x", "--extract", "--get"):
+            mode = "x"
+        elif a in ("-t", "--list"):
+            mode = "t"
+        elif a in ("-c", "--create"):
+            mode = "c"
+        elif a in ("-f", "--file"):
+            i += 1
+            archive = args[i]
+        elif a.startswith("--file="):
+            archive = a.split("=", 1)[1]
+        elif a in ("-C", "--directory"):
+            i += 1
+            directory = args[i]
+        elif a.startswith("--directory="):
+            directory = a.split("=", 1)[1]
+        elif a.startswith("--strip-components="):
+            strip = int(a.split("=", 1)[1])
+        elif a == "--strip-components":
+            i += 1
+            strip = int(args[i])
+        elif a.startswith("-") and not a.startswith("--"):
+            flags = a[1:]
+            if "x" in flags:
+                mode = "x"
+            if "t" in flags:
+                mode = "t"
+            if "c" in flags:
+                mode = "c"
+            if "f" in flags:
+                # -xzf archive  or  -farchive
+                if flags.endswith("f") and i + 1 < len(args) and not args[i + 1].startswith("-"):
+                    i += 1
+                    archive = args[i]
+                elif "f" in flags and not flags.endswith("f"):
+                    archive = flags.split("f", 1)[1]
+        elif a == "-":
+            archive = "-"
+        elif not a.startswith("-") and archive is None:
+            archive = a
+        i += 1
+    return mode, archive, directory, strip
+
+def extract_filter(member, dest):
+    # Python 3.12+ wants an explicit filter; keep permission bits.
+    try:
+        return tarfile.data_filter(member, dest)
+    except AttributeError:
+        return member
+
+def strip_member(member, strip):
+    if strip <= 0:
+        return member
+    parts = member.name.split("/")
+    if len(parts) <= strip:
+        return None
+    member.name = "/".join(parts[strip:])
+    if member.linkname and not member.linkname.startswith("/"):
+        link_parts = member.linkname.split("/")
+        if len(link_parts) > strip:
+            member.linkname = "/".join(link_parts[strip:])
+    return member
+
+def main(argv):
+    mode, archive, directory, strip = parse(argv)
+    if mode is None:
+        sys.stderr.write("pytar: need -x, -t or -c\n")
+        return 2
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+        os.chdir(directory)
+    if mode == "c":
+        sys.stderr.write("pytar: create mode is handled by GNU tar\n")
+        return 2
+    if archive in (None, "-"):
+        opener = tarfile.open(fileobj=sys.stdin.buffer, mode="r|*")
+    else:
+        opener = tarfile.open(archive, "r:*")
+    with opener as tf:
+        if mode == "t":
+            for member in tf:
+                stripped = strip_member(member, strip)
+                if stripped is not None:
+                    print(stripped.name)
+            return 0
+        for member in tf:
+            stripped = strip_member(member, strip)
+            if stripped is None or stripped.name in ("", "."):
+                continue
+            tf.extract(stripped, path=".", filter=extract_filter)
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

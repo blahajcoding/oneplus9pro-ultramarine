@@ -1,0 +1,34 @@
+#!/bin/bash
+# Private tar front-end. Never replaces /usr/bin/tar.
+# Extract and list go through bsdtar or pytar; create and other modes use GNU tar.
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+real_tar=${OP9_REAL_TAR:-/usr/bin/tar}
+pytar=${OP9_PYTAR:-$here/pytar}
+
+extract=0
+list=0
+create=0
+for a in "$@"; do
+	case $a in
+		--extract|--get) extract=1 ;;
+		--list) list=1 ;;
+		--create) create=1 ;;
+		-C|--directory|--directory=*) ;;
+		-*)
+			case $a in *x*) extract=1 ;; esac
+			case $a in *t*) list=1 ;; esac
+			case $a in -*c*) create=1 ;; esac
+			;;
+	esac
+done
+
+if [ "$create" = 1 ] || { [ "$extract" = 0 ] && [ "$list" = 0 ]; }; then
+	exec "$real_tar" "$@"
+fi
+
+if command -v bsdtar >/dev/null 2>&1; then
+	exec bsdtar "$@"
+fi
+
+exec python3 "$pytar" "$@"

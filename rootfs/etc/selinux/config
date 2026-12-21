@@ -1,0 +1,5 @@
+# The OnePlus 9 Pro kernel is built with CONFIG_SECURITY_SELINUX unset.
+# Firmware, extracted modules and the overlay are unlabeled, so leave
+# SELinux disabled for a reliable first boot. See docs/INSTALL.md.
+SELINUX=disabled
+SELINUXTYPE=targeted

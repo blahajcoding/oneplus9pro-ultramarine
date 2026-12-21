@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "op9-ultramarine-installer"
+version = "0.1.0"
+description = "GTK4 + libadwaita and CLI automated installer for Ultramarine Linux 45 on OnePlus 9 Pro (lemonadep)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+gui = ["PyGObject>=3.46"]
+
+[project.scripts]
+op9-installer-cli = "op9_installer.cli:main"
+
+[project.gui-scripts]
+op9-installer = "op9_installer.gui:main"
+
+[tool.setuptools.packages.find]
+include = ["op9_installer*"]

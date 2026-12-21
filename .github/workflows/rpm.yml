@@ -1,0 +1,65 @@
+# Parse every RPM spec, then build the packages that do not need a full
+# Phosh/wlroots toolchain. Heavier patched packages are built by
+# scripts/build-rootfs.sh on a machine that can spend the time.
+name: RPM packaging
+
+on:
+  push:
+    branches: ['**']
+    paths: [rpm/**, userspace/**, tools/**, scripts/rootfs-packages.txt, .github/workflows/rpm.yml]
+  pull_request:
+    paths: [rpm/**, userspace/**, tools/**, scripts/rootfs-packages.txt, .github/workflows/rpm.yml]
+  workflow_dispatch:
+
+concurrency:
+  group: rpm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint-and-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install host tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends \
+            rpm rpmlint qemu-user-static binfmt-support podman uidmap slirp4netns
+          sudo /lib/systemd/systemd-binfmt || true
+          if [ ! -e /proc/sys/fs/binfmt_misc/qemu-aarch64 ]; then
+            sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc || true
+            sudo sh -c 'cat /usr/lib/binfmt.d/qemu-aarch64.conf > /proc/sys/fs/binfmt_misc/register'
+          fi
+
+      - name: Parse spec files
+        run: |
+          for spec in rpm/specs/*.spec; do
+            echo "===== $spec ====="
+            rpmspec --parse "$spec" >/dev/null
+          done
+          rpmlint rpm/specs/*.spec || true
+
+      - name: Build the small RPMs in fedora:45 aarch64
+        run: |
+          mkdir -p work
+          podman run --rm --network=host --arch arm64 \
+            -v "$PWD:/src:Z" -w /src \
+            docker.io/library/fedora:45 \
+            bash -lc '
+              set -euo pipefail
+              dnf -y install rpm-build gcc make curl tar xz bzip2 systemd-rpm-macros \
+                pkgconf-pkg-config ModemManager-glib-devel libqmi-devel qrtr-devel \
+                meson python3
+              RPMBUILD_TOP=/tmp/op9-rpmbuild ONLY="op9-tools 81voltd hexagonrpc" \
+                rpm/build-rpms.sh work/rpms
+              rpm -qip work/rpms/*.rpm
+            '
+
+      - name: Keep the RPMs
+        uses: actions/upload-artifact@v4
+        with:
+          name: op9-rpms
+          path: work/rpms
+          retention-days: 14

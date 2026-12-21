@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Ultramarine Linux 45 Installer (OnePlus 9 Pro)
+Comment=Install Ultramarine Linux 45 on the OnePlus 9 Pro (lemonadep)
+Exec=op9-installer
+Icon=phone-symbolic
+Terminal=false
+Categories=System;Utility;
+Keywords=OnePlus;Ultramarine;Fedora;Linux;lemonadep;fastboot;
+StartupNotify=true

@@ -7,12 +7,25 @@
 
 **Never write to** `xbl`, `persist`, `modem`, the EFS partitions or `param`.
 
+## Automated installer
+
+For a guided workflow that pulls firmware over ADB (or uses a local folder), downloads a release `root.img.zst` or builds one locally (via Distrobox on non-Fedora hosts), injects firmware and sensor calibration, packs `op9-boot.img`, and runs `fastboot boot` / flashing, run:
+
+```sh
+./installer/op9-installer        # GTK4 + libadwaita GUI
+./installer/op9-installer-cli    # Headless CLI
+```
+
+See [installer/README.md](../installer/README.md) for dependencies and options. The manual steps below remain the reference.
+
 ## What you need
 
 - A OnePlus 9 Pro with an **unlocked bootloader**, running LineageOS with root, so you can copy firmware
 - The stock firmware level this was tested on: the bootloader from OxygenOS 13.1.0.593, as used by LineageOS 24
 - A Linux PC with `fastboot`, `mkbootimg` and `unpack_bootimg`. To build the kernel yourself instead
   of using a release, also `aarch64-linux-gnu-gcc`, `cpio`, `dtc`, `curl` and the usual kernel build tools
+- To build the root filesystem: `podman` and `qemu-user-static` on an x86_64 PC, or an aarch64
+  Ultramarine/Fedora 45 machine with `dnf`
 
 ## 1. Back up your phone
 
@@ -39,9 +52,9 @@ every phone.
 
 ## 3. Get the kernel
 
-Each [release](https://github.com/LuCiLuna/oneplus9pro-arch/releases) has the kernel `Image`, a
-`modules-*.tar.zst` tarball, the `initramfs.gz` and the two scripts that pack a boot image, built
-by CI from the tagged kernel config and patches. Download those and go on to step 4.
+Each release has the kernel `Image`, a `modules-*.tar.zst` tarball, the `initramfs.gz` and the two
+scripts that pack a boot image, built by CI from the tagged kernel config and patches. Download
+those and go on to step 4.
 
 To build it yourself instead:
 
@@ -56,6 +69,10 @@ This produces `work/build/arch/arm64/boot/Image`, modules in `work/modroot` and 
 lack its `telnetd` and `udhcpd` applets (Alpine's `busybox-static`, for one). The build has no
 addresses in it. `WIFI_MAC="aa bb cc dd ee ff" BT_ADDR="aa bb cc dd ee ff" kernel/build.sh work`
 bakes a phone's own into the device tree instead, which is no longer needed.
+
+The kernel is built with `CONFIG_SECURITY_SELINUX` unset. Ultramarine's default enforcing policy
+would deny unlabeled firmware, modules and overlay files, so the root filesystem keeps
+`SELINUX=disabled`.
 
 ## 4. Build the boot image
 
@@ -91,20 +108,48 @@ the initramfs. If it doesn't appear, your model may need different device tree I
 The initramfs looks for an ext4 filesystem on the `userdata` partition. Build one on your PC:
 
 ```sh
-truncate -s 8G root.img
-mkfs.ext4 -L op9root root.img
-sudo mount root.img /mnt/op9
-sudo bsdtar -xpf ArchLinuxARM-aarch64-latest.tar.gz -C /mnt/op9
-sudo cp -a rootfs/. /mnt/op9/
-sudo tar -C /mnt/op9/usr -xf modules-*.tar.zst     # from a release
-sudo cp -a work/modroot/lib/modules /mnt/op9/usr/lib/   # or from your own build
+MODULES_DIR=work/modroot/lib/modules scripts/build-rootfs.sh work
+# or, from a release:
+# tar -xf modules-*.tar.zst
+# MODULES_DIR=lib/modules scripts/build-rootfs.sh work
 ```
+
+`scripts/build-rootfs.sh` builds the local RPMs, installs Ultramarine 45, Terra 45 and the phone
+packages into an aarch64 tree, copies `rootfs/`, creates the `op9` user (UID 1000), enables the
+phone services, version-locks the patched packages, and writes `work/root.img`.
+
+On an x86_64 PC it does that work inside a `fedora:45` arm64 container. The first run downloads a
+few gigabytes of RPMs.
+
+Default logins are `op9` / `op9` and `root` / `op9`. **Change both, especially before using Wi-Fi.**
+Phosh runs as UID 1000. To use another account, change `User=` in `/etc/systemd/system/phosh.service`.
+
+If you would rather assemble the tree by hand, create an 8 GB ext4 image labelled `op9root`,
+bootstrap Fedora 45 aarch64 with `dnf --installroot`, install `ultramarine-release`,
+`ultramarine-repos` and `terra-release`, then the packages in `scripts/rootfs-packages.txt`.
+Build the local RPMs and install those on top, then lock them so a later upgrade cannot put
+the unpatched distro packages back:
+
+```sh
+rpm/build-rpms.sh work/rpms
+sudo dnf --installroot=/mnt/op9 install -y work/rpms/*.rpm
+sudo chroot /mnt/op9 dnf versionlock add \
+    wlroots phoc libcamera libcamera-ipa libcamera-tools libcamera-gstreamer \
+    libcamera-v4l2 iio-sensor-proxy ModemManager ModemManager-glib \
+    hexagonrpc hexagonrpc-libs 81voltd op9-tools phosh-op9-quick-settings
+```
+
+Copy `rootfs/` over the tree and install the kernel modules under `/usr/lib/modules`.
 
 ### Firmware
 
-Rebuild the split images and place them where the kernel expects them:
+Rebuild the split images and place them where the kernel expects them. Mount the image first if
+you used the builder:
 
 ```sh
+sudo mkdir -p /mnt/op9
+sudo mount -o loop work/root.img /mnt/op9
+
 FW=/mnt/op9/usr/lib/firmware/qcom/sm8350/OnePlus/lemonade
 sudo mkdir -p $FW
 for n in adsp cdsp slpi modem; do
@@ -126,7 +171,7 @@ for d in WCN6855/hw2.0 WCN6855/hw2.1; do
 done
 ```
 
-Bluetooth firmware comes from Arch's `linux-firmware-atheros` package.
+Bluetooth firmware comes from Fedora's `atheros-firmware` package, which the rootfs builder installs.
 
 ### Sensor calibration
 
@@ -135,13 +180,14 @@ Q=/mnt/op9/usr/share/qcom/sm8350/OnePlus/lemonade/sensors/registry
 sudo mkdir -p $Q
 sudo cp -r <your persist copy>/registry $Q/registry
 echo "version=4" | sudo tee $Q/sns_reg_version
+sudo chroot /mnt/op9 chown -R fastrpc:fastrpc /usr/share/qcom/sm8350/OnePlus/lemonade/sensors/registry
 ```
 
 ## 6. Flash
 
 ```sh
 sudo umount /mnt/op9
-img2simg root.img root.simg
+img2simg work/root.img root.simg
 adb reboot bootloader
 fastboot flash userdata root.simg     # ERASES ALL ANDROID DATA
 fastboot flash boot_a op9-boot.img
@@ -154,68 +200,53 @@ is only 8 GB at this point, so grow it once booted with `resize2fs /dev/op9/user
 
 To reach the bootloader again from Linux, run `systemctl reboot --reboot-argument=bootloader`.
 
-## 7. Set up Arch
+## 7. First boot
 
-Share your PC's internet over USB with `scripts/op9-nat.sh`, then log in from your PC. Arch Linux
-ARM's defaults are `alarm/alarm` and `root/root`. **Change both, especially before using Wi-Fi.**
-Phosh runs as the account with UID 1000, which is `alarm`. To use another account, change
-`User=` in `/etc/systemd/system/phosh.service`.
+Share your PC's internet over USB with `scripts/op9-nat.sh`, then log in from your PC:
 
 ```sh
-ssh alarm@172.16.42.1
+ssh op9@172.16.42.1
 ```
 
-On the phone:
+The builder already enabled Phosh, NetworkManager, the modem services, `op9-slot` and the rest.
+If you assembled the tree by hand:
 
 ```sh
-pacman-key --init && pacman-key --populate archlinuxarm
-pacman -Syu
-pacman -S --needed phosh phoc phosh-mobile-settings squeekboard gnome-console gnome-control-center \
-    gnome-keyring networkmanager mesa vulkan-freedreno pipewire-libcamera libcamera libcamera-ipa \
-    libcamera-tools snapshot firefox iw alsa-utils linux-firmware-atheros bluez bluez-utils feedbackd \
-    libnotify swh-plugins zram-generator gvfs-smb gvfs-nfs gvfs-wsdd gvfs-dnssd gvfs-mtp gvfs-gphoto2 \
-    gvfs-afc gvfs-goa
-systemctl enable phosh NetworkManager bluetooth touchboost rtc-offset rtc-offset-save.timer op9-boot-successful op9-addresses systemd-pstore op9-lockup-watch op9-sunlight-hbm
-systemctl set-default graphical.target
+sudo dnf install -y phosh phosh-mobile-settings stevia gnome-console gnome-control-center \
+    gnome-keyring NetworkManager mesa-dri-drivers mesa-vulkan-drivers pipewire-plugin-libcamera \
+    snapshot firefox iw alsa-utils atheros-firmware bluez feedbackd zram-generator \
+    systemd-networkd libssc
+sudo dnf install -y /path/to/rpms/*.rpm
+sudo dnf versionlock add \
+    wlroots phoc libcamera libcamera-ipa libcamera-tools libcamera-gstreamer \
+    libcamera-v4l2 iio-sensor-proxy ModemManager ModemManager-glib \
+    hexagonrpc hexagonrpc-libs 81voltd op9-tools phosh-op9-quick-settings
+sudo systemctl enable phosh NetworkManager systemd-networkd bluetooth touchboost rtc-offset \
+    rtc-offset-save.timer op9-boot-successful op9-addresses systemd-pstore op9-lockup-watch \
+    op9-sunlight-hbm
+sudo systemctl set-default graphical.target
 ```
+
+The local RPMs replace the stock `phoc`, `wlroots`, `libcamera*`, `iio-sensor-proxy`,
+`ModemManager` and `hexagonrpc` packages, and they provide `op9-tools` and `81voltd`.
 
 `zram-generator` reads `/etc/systemd/zram-generator.conf` from `rootfs/` and gives the phone about
 5.4 GB of compressed swap in RAM from the next boot, which doesn't wear the flash. Without any swap,
 one program filling the 11 GB froze the whole phone for minutes.
 
-The `gvfs-*` packages are the Files app's backends for other devices. Without them its Network view
-stays empty, and Connect to Server keeps its button greyed out for an `smb://` address, which it
-doesn't recognize. `gvfs-wsdd` finds Windows and Samba file servers (most NASes), `gvfs-dnssd`
-finds devices that announce themselves over mDNS, and `gvfs-smb` and `gvfs-nfs` open their shares.
-`gvfs-mtp`, `gvfs-gphoto2` and `gvfs-afc` cover Android phones, cameras and iPhones plugged in over
-USB, and `gvfs-goa` adds the drives of accounts from Settings → Online Accounts.
-
 `op9-addresses` gives Wi-Fi and Bluetooth the phone's own addresses, read from the modem with
-`qmicli` once `rmtfs` has started it. That's step 13, so until the modem services are installed,
-Wi-Fi runs with the firmware's placeholder address, which every phone shares, and Bluetooth has
-no adapter.
-
-`tools/` has source for `touchboost`, `op9-slot` and `alert-slider`, which those services run.
-Cross-compile them statically and put them in `/usr/local/bin`:
-
-```sh
-aarch64-linux-gnu-gcc -static -O2 -o touchboost tools/touchboost.c
-aarch64-linux-gnu-gcc -static -O2 -o op9-slot tools/op9-slot.c
-aarch64-linux-gnu-gcc -static -O2 -o alert-slider tools/alert-slider.c
-```
+`qmicli` once `rmtfs` has started it.
 
 **Don't skip `op9-slot`.** On every boot, `op9-boot-successful` uses it to tell the bootloader
 the slot booted fine. Without it, the bootloader counts down that slot's retries. After about
 seven boots it marks the slot unbootable and switches to the other one, which looks like a brick.
-If `op9-slot` is missing, the service fails and logs an error to the kernel log. When the phone
-boots through UEFI, the kernel isn't told the slot, and the service marks the active slot instead.
-Check with:
+The `op9-tools` RPM installs it in `/usr/bin`. Check with:
 
 ```sh
 sudo op9-slot show     # the slot you booted should say successful=1
 ```
 
-Then, logged in as `alarm`, turn on the alert slider and the charging notification. The `gsettings`
+Then, logged in as `op9`, turn on the alert slider and the charging notification. The `gsettings`
 lines stop that notification popping up on the home screen, and let it light the screen when
 charging starts:
 
@@ -235,53 +266,54 @@ whether the battery is charging, which fastfetch can't tell on its own here. A c
 
 ## 8. Patched packages
 
-Five programs need patches. Each folder in `userspace/` has a `PKGBUILD` that builds a package
-named `<name>-op9`, which replaces the stock Arch package. Build them on the phone as `alarm`:
+Five programs need patches, plus `81voltd`, the device tools and the Phosh quick settings.
+`rpm/build-rpms.sh` builds them. The rootfs builder installs them and locks them with
+`dnf versionlock` so a later `dnf upgrade` cannot put the stock Fedora or Terra package back.
+
+| Spec | Package | Base version | Why it's needed |
+|---|---|---|---|
+| `rpm/specs/wlroots.spec` | `wlroots` | 0.20.2 | Without it, wlroots rejects Phosh's home bar and Phosh crashes |
+| `rpm/specs/phoc.spec` | `phoc` | 0.57.0 | Layout stalls, and display modes other than the preferred one |
+| `rpm/specs/libcamera.spec` | `libcamera` | 0.7.2 | Correct white balance, sensor support and autofocus |
+| `rpm/specs/hexagonrpc.spec` | `hexagonrpc` | linux-msm `da7a374` | Sensors: lets the DSP read and write its registry. Also creates the `fastrpc` user |
+| `rpm/specs/iio-sensor-proxy.spec` | `iio-sensor-proxy` | 3.9 | Fedora's build has no libssc; this one enables SSC and auto-rotate |
+| `rpm/specs/ModemManager.spec` | `ModemManager` | 1.24.2 | Crash fixes and GPS master-client registration |
+
+Fedora 45 already ships `qrtr` 1.2, `rmtfs` 1.3, `tqftpserv` 1.3, `mmsd-tng` 2.6.4 and `fex-emu`.
+Terra 45 ships `libssc` 0.4.4. Those are installed from the distro repos.
+
+To rebuild one package on the phone:
 
 ```sh
-sudo pacman -S --needed base-devel git
-cp -r userspace ~/op9-pkgs
-for d in hexagonrpc iio-sensor-proxy wlroots phoc libcamera; do
-    (cd ~/op9-pkgs/$d && makepkg -si --nocheck) || break
-done
+sudo dnf install -y rpm-build gcc gcc-c++ meson git
+ONLY="hexagonrpc" rpm/build-rpms.sh ~/rpms
+sudo dnf install -y ~/rpms/hexagonrpc-*.rpm
+sudo dnf versionlock add hexagonrpc
 ```
 
-`makepkg -si` asks before replacing each stock package. Answer yes. The whole set takes about
-5 minutes on the phone. Pacman won't replace an `-op9` package with the stock one on updates. If
-a later Arch update needs a newer version, the update stops with a dependency error instead.
-Then update that folder's `pkgver` and patch.
-
-| Folder | Package | Base version | Why it's needed |
-|---|---|---|---|
-| `userspace/wlroots` | `wlroots0.20-op9` | 0.20.2 | Without it, wlroots rejects Phosh's home bar and Phosh crashes |
-| `userspace/phoc` | `phoc-op9` | 0.57.0 | Layout stalls, and display modes other than the preferred one |
-| `userspace/libcamera` | `libcamera-op9` | 0.7.2 | Correct white balance, sensor support and autofocus. Replaces `libcamera` and `libcamera-ipa` |
-| `userspace/hexagonrpc` | `hexagonrpc-op9` | [linux-msm/hexagonrpc](https://github.com/linux-msm/hexagonrpc) `da7a374` | Sensors: lets the DSP read and write its registry. Also creates the `fastrpc` user |
-| `userspace/iio-sensor-proxy` | `iio-sensor-proxy-op9` | 3.9 | Auto-rotate |
-
-`userspace/phosh-op9-quick-settings` isn't a patched package but two new Phosh quick settings:
-**Touch 360 Hz** (stock reaches 360 Hz only in game mode and otherwise runs at 120 Hz) and
-**Natural colour** (sRGB colours, like stock's Natural mode, instead of the panel's wide-gamut
-Vivid look). Each remembers its setting across reboots. Build it the same way, then add both to
-Quick Settings and restart Phosh:
+`phosh-op9-quick-settings` adds two Phosh quick settings: **Touch 360 Hz** and **Natural colour**.
+After installing the RPM, add both to Quick Settings and restart Phosh:
 
 ```sh
-(cd ~/op9-pkgs/phosh-op9-quick-settings && makepkg -si)
 gsettings set sm.puri.phosh.plugins quick-settings \
     "['op9-touch-rate-quick-setting', 'op9-natural-colour-quick-setting']"
 sudo systemctl restart phosh
 ```
 
-It's built against Phosh 0.57.0's source, so rebuild it with a matching `_phoshver` when Phosh
+It's built against Phosh 0.57.0's source, so rebuild it with a matching phosh tarball when Phosh
 is upgraded.
 
-After `hexagonrpc-op9` is installed, give the sensor registry to its user and start the sensors:
+After `hexagonrpc` is installed, give the sensor registry to its user and start the sensors:
 
 ```sh
 sudo chown -R fastrpc:fastrpc /usr/share/qcom/sm8350/OnePlus/lemonade/sensors/registry
 sudo systemctl enable --now hexagonrpcd-sdsp
 sudo systemctl restart iio-sensor-proxy
 ```
+
+Terra's stock `hexagonrpcd-sdsp.service` waits for `/run/msm-firmware-loader/...` paths this port
+does not use, and Terra's package does not create the `fastrpc` user. The local RPM and the
+`rootfs/` drop-ins fix both.
 
 ## 9. Firefox hardware video decoding
 
@@ -297,14 +329,14 @@ On the phone, install these in `/opt/firefox-ffmpeg/lib/`:
 - `libnoffvpx.so`, built with `aarch64-linux-gnu-gcc -shared -fPIC -O2 -o libnoffvpx.so firefox/noffvpx.c`
 
 Then put `firefox/firefox.desktop` in `~/.local/share/applications/` and `firefox/user.js` in your
-Firefox profile. The library must match Arch's FFmpeg version, so a major FFmpeg update can drop
+Firefox profile. The library must match the phone's FFmpeg soname, so a major FFmpeg update can drop
 Firefox back to software decoding until you rebuild it.
 
 ## 10. Firefox phone layout
 
 [`mobile-config-firefox`](https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox) from
 postmarketOS gives Firefox a phone interface and asks sites for their mobile versions. It isn't in
-the Arch Linux ARM repos, so take the files from Alpine's package. Check
+Fedora, Ultramarine or Terra 45, so take the files from Alpine's package. Check
 [Alpine's package page](https://pkgs.alpinelinux.org/package/edge/community/aarch64/mobile-config-firefox)
 for the current version; this was tested with 5.5.2 on Firefox 159.
 
@@ -329,12 +361,12 @@ The kernel config already has what Waydroid needs: binder, PSI, nftables NAT and
 routing and packet filters. Without the policy routing, Android has no internet.
 
 ```sh
-pacman -S --needed waydroid dnsmasq wtype
-waydroid init -s GAPPS        # or leave out -s GAPPS for no Google apps; downloads about 1.5 GB
-systemctl enable --now waydroid-container
+sudo dnf install -y waydroid dnsmasq wtype
+sudo waydroid init -s GAPPS        # or leave out -s GAPPS for no Google apps; downloads about 1.5 GB
+sudo systemctl enable --now waydroid-container
 ```
 
-Then open **Waydroid** from the app grid as `alarm`. Android 13 takes about 20 seconds to start.
+Then open **Waydroid** from the app grid as `op9`. Android 13 takes about 20 seconds to start.
 If its sound is too quiet, raise the volume inside Android's settings.
 
 For Google Play, get the device ID and register it at
@@ -348,27 +380,22 @@ waydroid shell -- sqlite3 /data/data/com.google.android.gsf/databases/gservices.
 `rootfs/` has a **Stop Android** launcher (`/usr/local/bin/waydroid-stop`). Android keeps using
 battery while it runs, even with its window closed.
 
+SELinux is disabled on this port, so Waydroid's Fedora SELinux policy is unused.
+
 ## 12. No app loading splash
 
 Phosh shows a splash until an app's window appears, which often outlasts the app's own startup
 here. `op9-no-splash` writes copies of the launchers that skip it into
-`~/.local/share/applications`, and the pacman hook in `rootfs/` reruns it after installs. Run it
-once as `alarm`, and `op9-no-splash --undo` to remove the copies.
+`~/.local/share/applications`, and the DNF5 actions file in `rootfs/` reruns it after installs.
+Run it once as `op9`, and `op9-no-splash --undo` to remove the copies.
 
 ## 13. Modem
 
-The modem needs three services that Arch Linux ARM doesn't package, and a ModemManager with two
-upstream crash fixes and a GPS fix: the modem only starts its GPS engine after the phone side
-registers as its "master client", which Android's location service does and ModemManager doesn't.
-That build is `modemmanager-op9` (with `libmm-glib-op9`), which replaces the stock packages the
-way the step 8 packages do, so a later Arch update can't put the unpatched ModemManager back
-without a dependency error. Build them on the phone like the packages in step 8, `qrtr` first:
+The rootfs builder installs Fedora's `qrtr`, `rmtfs` and `tqftpserv`, the patched ModemManager,
+and `81voltd`. Fedora's `rmtfs.service` already runs `rmtfs -r -P -s`, so the modem's writes stay
+in memory and the EFS partitions are only read.
 
 ```sh
-sudo pacman -S --needed vala gobject-introspection bash-completion
-for d in qrtr rmtfs tqftpserv modemmanager 81voltd; do
-    (cd ~/op9-pkgs/$d && makepkg -si) || break
-done
 sudo systemctl enable --now tqftpserv op9-sim-provision 81voltd ModemManager
 sudo systemctl start rmtfs     # starts by itself on later boots
 ```
@@ -386,18 +413,18 @@ its carrier configuration, such as "VoLTE-ATT", from the SIM by itself.
 Call audio runs inside the audio DSP, not through PipeWire. `op9-callaudio` (in `rootfs/`) opens
 the DSP voice path while a call is active and takes over callaudiod's D-Bus name, so the call
 screen's speaker and mute buttons work. Install the dialer and messaging apps and turn it on as
-`alarm`:
+`op9`:
 
 ```sh
-sudo pacman -S gnome-calls chatty python-gobject
+sudo dnf install -y calls chatty python3-gobject
 systemctl --user enable --now op9-callaudio
 ```
 
-`op9-callaudio` is a Python program that talks to D-Bus through `python-gobject` and sets the
-mixer with `amixer` from `alsa-utils`, which step 7 installed.
+`op9-callaudio` is a Python program that talks to D-Bus through `python3-gobject` and sets the
+mixer with `amixer` from `alsa-utils`.
 
-For picture messages, build `userspace/mmsd-tng` (it needs `c-ares`) and run
-`systemctl --user enable --now mmsd-tng` as `alarm`. On first run it writes
+For picture messages, Fedora's `mmsd-tng` package is enough. Run
+`systemctl --user enable --now mmsd-tng` as `op9`. On first run it writes
 `~/.mms/modemmanager/mms`. If it can't find your carrier, stop it and set `CarrierMMSC`,
 `CarrierMMSProxy` and `MMS_APN` there. For AT&T: `http://mmsc.mobile.att.net`,
 `proxy.mobile.att.net:80` and `nrphone`. Sending and receiving pictures both work with these
@@ -417,7 +444,7 @@ sudo nmcli connection add type gsm ifname '*' con-name 'Mobile data' apn nrphone
 
 A data-only line can need its APN for the LTE attach as well, or the modem stays "searching" with
 signal. AT&T's `NRBROADBAND` lines do: the modem's stored attach APN is a phone one, and the network
-rejects it. The modem forgets the setting at every reboot (`rmtfs -r`, below), so have
+rejects it. The modem forgets the setting at every reboot (`rmtfs -r`), so have
 NetworkManager set it each time. Allow only PAP and CHAP: those are all the modem stores, and if
 NetworkManager asks for more, the setting never reads back the same and it retries forever,
 power-cycling the radio each time.
@@ -432,9 +459,7 @@ sudo nmcli connection add type gsm ifname '*' con-name 'Mobile data' apn NRBROAD
 To keep a profile per SIM, add `gsm.sim-id` with the SIM's ICCID (`mmcli -i 0 | grep iccid`).
 
 `rmtfs` serves the modem's storage from the `modemst1`, `modemst2`, `fsg` and `fsc` partitions.
-The packaged service runs it with `-r`, so the modem's writes stay in memory and those partitions
-are only read: Linux can never corrupt them, and the modem forgets anything it saved when the
-phone reboots. Keep it that way. `rmtfs` then starts the modem. Check it with:
+Keep `-r`. Check the modem with:
 
 ```sh
 cat /sys/class/remoteproc/remoteproc1/state    # running
@@ -444,16 +469,11 @@ mmcli -L
 ## 14. Steam and x86 games (optional)
 
 Steam and most PC games are x86 programs. [FEX](https://fex-emu.com) translates them to Arm64 as
-they run, and the kernel hands x86 programs to it through `binfmt_misc`. Build it on the phone as
-`alarm`, like the packages in step 8:
-
-```sh
-sudo pacman -S --needed clang lld llvm cmake
-(cd ~/op9-pkgs/fex-emu && makepkg -si)
-```
+they run, and the kernel hands x86 programs to it through `binfmt_misc`. Fedora 45 packages
+`fex-emu`; the rootfs builder installs it.
 
 FEX needs an x86-64 root filesystem for the libraries x86 programs load. Fetch Ubuntu 24.04 as
-`alarm` from a real login, over SSH or in the terminal. Under `su` it keeps root's directories and
+`op9` from a real login, over SSH or in the terminal. Under `su` it keeps root's directories and
 fails to save its settings, and FEX then crashes.
 
 ```sh
@@ -492,64 +512,35 @@ with Steam → Exit. Most games need a controller, or a keyboard and mouse.
 These GNOME apps resize to the phone screen, so the same ones work in Phosh and in desktop mode:
 
 ```sh
-sudo pacman -S --needed gnome-calculator iotas gnome-clocks gnome-contacts gnome-calendar \
-    gnome-weather gnome-maps loupe showtime decibels gnome-text-editor file-roller resources
+sudo dnf install -y gnome-calculator gnome-clocks gnome-contacts gnome-calendar \
+    gnome-weather gnome-maps loupe showtime decibels gnome-text-editor file-roller \
+    gnome-system-monitor
 ```
 
-That's a calculator, notes (Iotas, Markdown, optional Nextcloud sync), alarms and timers,
-contacts, calendar, weather, maps, image and video viewers, an audio file player, a text editor,
-an archive manager and a system monitor. Weather and Maps find you through Location Services in
-Settings. Clock alarms haven't been tested with the phone asleep.
+That's a calculator, alarms and timers, contacts, calendar, weather, maps, image and video
+viewers, an audio file player, a text editor, an archive manager and a system monitor. Weather
+and Maps find you through Location Services in Settings.
 
 Music and video in AAC (most `.m4a` files) and a few older formats need GStreamer's FFmpeg and
-"ugly" plugins. Without them those files don't play:
+"ugly" plugins. Fedora ships `gstreamer1-plugin-libav` and `gstreamer1-plugins-ugly-free`; the
+full ugly set is in RPM Fusion if you enable it.
+
+For desktop mode, an office suite and the usual GNOME desktop tools:
 
 ```sh
-sudo pacman -S --needed gst-libav gst-plugins-ugly
-```
-
-For desktop mode, an office suite and the usual GNOME desktop tools. LibreOffice is big and
-cramped on the phone screen:
-
-```sh
-sudo pacman -S --needed libreoffice-fresh gnome-tweaks extension-manager gnome-shell-extensions \
+sudo dnf install -y libreoffice gnome-tweaks gnome-extensions-app gnome-shell-extensions \
     baobab gnome-disk-utility
 ```
 
-For anything else, add Software with Flathub, which has Arm builds of most Linux apps:
+For anything else, add Software with Flathub:
 
 ```sh
-sudo pacman -S --needed gnome-software flatpak
+sudo dnf install -y gnome-software flatpak
 sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
 ```
 
 **Reboot after installing Flatpak for the first time.** Flatpak adds its app folders to the
-session at login, so until then its apps are missing from the app grid. Restarting Phosh alone
-shows them, but most won't open: they start through the session's D-Bus, which also only learns
-about Flatpak at login.
-
-Decibels plays one file at a time. For a music library, Gapless finds the music in `~/Music` by
-itself and fits the phone screen; it's on Flathub, with AAC support of its own:
-
-```sh
-flatpak install flathub com.github.neithern.g4music
-```
-
-Google publishes Chrome for Arm64 Linux, and Flathub wraps it; the install downloads Google's own
-build. It updates through Software or `flatpak update`, doesn't fit the phone screen as the GNOME
-apps do, and decodes video in software, so Firefox stays the better browser on the phone:
-
-```sh
-flatpak install flathub com.google.Chrome
-```
-
-Claude Code's installer has a native Arm64 build and needs no Node. Run it as `alarm`, not with
-`sudo`, then add `~/.local/bin` to your PATH and start `claude` in a new terminal to sign in:
-
-```sh
-curl -fsSL https://claude.ai/install.sh | bash
-echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
-```
+session at login, so until then its apps are missing from the app grid.
 
 ## 16. Desktop mode (optional)
 
@@ -558,12 +549,12 @@ keyboard and trackpad (see [STATUS](STATUS.md)). The files in `rootfs/` start it
 it needs GNOME and the Python libraries its helpers use:
 
 ```sh
-sudo pacman -S --needed gnome-shell gnome-session mutter libgudev libadwaita gtk4 python-gobject \
-    python-cairo
+sudo dnf install -y gnome-shell gnome-session mutter libgudev libadwaita gtk4 python3-gobject \
+    python3-cairo
 ```
 
 Nothing needs enabling: `op9-desktop` starts with the session and asks when a display is
-connected, and `op9-desktop.service` brings in `op9-desktop-input`. Without `python-cairo`, the
+connected, and `op9-desktop.service` brings in `op9-desktop-input`. Without `python3-cairo`, the
 keyboard and trackpad still work but the phone screen stays dark. Only displays behind a USB-C to
 HDMI or DisplayPort adapter work for now; docks and MST hubs don't.
 

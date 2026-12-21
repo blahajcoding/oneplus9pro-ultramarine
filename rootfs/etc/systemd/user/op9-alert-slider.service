@@ -2,7 +2,7 @@
 Description=Apply the alert slider to feedback settings
 
 [Service]
-ExecStart=/usr/local/bin/alert-slider
+ExecStart=/usr/bin/alert-slider
 Restart=on-failure
 RestartSec=2
 
