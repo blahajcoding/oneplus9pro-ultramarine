@@ -62,8 +62,8 @@ fi
 command -v dnf >/dev/null || { echo "dnf is required inside the aarch64 build environment" >&2; exit 1; }
 
 if [ "${SKIP_RPMS:-0}" != 1 ]; then
-	dnf -y --repofrompath=terra,https://repos.fyralabs.com/terra45 \
-		--setopt=terra.gpgcheck=0 \
+	dnf -y --repofrompath=op9-terra,https://repos.fyralabs.com/terra45 \
+		--setopt=op9-terra.gpgcheck=0 \
 		install terra-release
 	# Each spec's BuildRequires are installed by rpm/build-rpms.sh with dnf builddep.
 	dnf -y install rpm-build 'dnf5-command(builddep)' gcc git curl tar xz bzip2 python3
@@ -76,10 +76,10 @@ dnf -y --installroot="$ROOTDIR" --releasever=45 --use-host-config \
 	--setopt=install_weak_deps=False \
 	install fedora-release-container filesystem dnf5
 dnf -y --installroot="$ROOTDIR" --releasever=45 --use-host-config \
-	--repofrompath=um45,https://repos.fyralabs.com/um45 \
-	--repofrompath=terra,https://repos.fyralabs.com/terra45 \
-	--setopt=um45.gpgcheck=0 \
-	--setopt=terra.gpgcheck=0 \
+	--repofrompath=op9-um45,https://repos.fyralabs.com/um45 \
+	--repofrompath=op9-terra,https://repos.fyralabs.com/terra45 \
+	--setopt=op9-um45.gpgcheck=0 \
+	--setopt=op9-terra.gpgcheck=0 \
 	install --allowerasing ultramarine-release ultramarine-repos terra-release
 
 mapfile -t pkgs < <(grep -vE '^(#|$)' "$HERE/rootfs-packages.txt")
