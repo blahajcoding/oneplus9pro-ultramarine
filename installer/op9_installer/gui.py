@@ -6,7 +6,7 @@ import dataclasses
 import sys
 import threading
 from pathlib import Path
-from typing import Callable
+from typing import Any, Callable
 
 from . import DEFAULT_DISTROBOX_NAME, DEFAULT_REPO
 from .device import DeviceInfo, detect_device, reboot_to_bootloader
@@ -93,6 +93,16 @@ def _status_icon(ok: bool, warning: bool = False) -> Gtk.Image:
     return img
 
 
+def _plain_row(row_type: Any, **kwargs: Any) -> Any:
+    """Create an Adw preference row that treats titles/subtitles as plain text.
+
+    Adw rows interpret titles and subtitles as Pango markup by default, so an
+    unescaped '&' makes the label render blank.
+    """
+    # Pass use-markup at construction so the title is never parsed as markup.
+    return row_type(use_markup=False, **kwargs)
+
+
 def _make_nav_page(title: str, content: Gtk.Widget, header_end: Gtk.Widget | None = None) -> Adw.NavigationPage:
     toolbar = Adw.ToolbarView()
     header = Adw.HeaderBar()
@@ -159,8 +169,8 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
 
         prefs = Adw.PreferencesPage()
         self.host_env_group = Adw.PreferencesGroup(title="Host Environment")
-        self.os_row = Adw.ActionRow(title="Operating System", subtitle="Checking...")
-        self.strategy_row = Adw.ActionRow(title="Local Rootfs Strategy", subtitle="Checking...")
+        self.os_row = _plain_row(Adw.ActionRow, title="Operating System", subtitle="Checking...")
+        self.strategy_row = _plain_row(Adw.ActionRow, title="Local Rootfs Strategy", subtitle="Checking...")
         self.host_env_group.add(self.os_row)
         self.host_env_group.add(self.strategy_row)
         prefs.add(self.host_env_group)
@@ -209,7 +219,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
         for name, desc, required in display_tools:
             status = host.tools.get(name)
             ok = bool(status and status.available)
-            row = Adw.ActionRow(
+            row = _plain_row(Adw.ActionRow,
                 title=name,
                 subtitle=(status.path if ok and status else f"Not found — {desc}"),
             )
@@ -244,9 +254,9 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
             title="Connected OnePlus 9 Pro",
             description="Connect your phone in rooted ADB mode (to pull firmware) or fastboot mode.",
         )
-        self.dev_status_row = Adw.ActionRow(title="Device", subtitle="Scanning...")
-        self.dev_boot_row = Adw.ActionRow(title="Bootloader & Slot", subtitle="—")
-        self.dev_batt_row = Adw.ActionRow(title="Battery", subtitle="—")
+        self.dev_status_row = _plain_row(Adw.ActionRow, title="Device", subtitle="Scanning...")
+        self.dev_boot_row = _plain_row(Adw.ActionRow, title="Bootloader & Slot", subtitle="—")
+        self.dev_batt_row = _plain_row(Adw.ActionRow, title="Battery", subtitle="—")
 
         reboot_btn = Gtk.Button(label="Reboot to Bootloader")
         reboot_btn.set_valign(Gtk.Align.CENTER)
@@ -259,13 +269,13 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
         prefs.add(dev_group)
 
         fw_group = Adw.PreferencesGroup(
-            title="Device Firmware & Sensor Calibration",
+            title="Device Firmware &amp; Sensor Calibration",
             description=(
                 "Releases never ship proprietary blobs. Pull them from rooted LineageOS/recovery "
                 "over ADB or select a local firmware folder."
             ),
         )
-        self.fw_source_row = Adw.ComboRow(
+        self.fw_source_row = _plain_row(Adw.ComboRow,
             title="Firmware Source",
             subtitle="Choose how to provide vendor_boot.img, DSP/modem/GPU/Wi-Fi blobs, and persist registry",
         )
@@ -275,7 +285,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
         self.fw_source_row.connect("notify::selected", self._on_fw_source_changed)
         fw_group.add(self.fw_source_row)
 
-        self.fw_folder_row = Adw.ActionRow(
+        self.fw_folder_row = _plain_row(Adw.ActionRow,
             title="Local Firmware Folder",
             subtitle="Not selected",
         )
@@ -286,7 +296,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
         self.fw_folder_row.set_visible(False)
         fw_group.add(self.fw_folder_row)
 
-        self.fw_validation_row = Adw.ActionRow(
+        self.fw_validation_row = _plain_row(Adw.ActionRow,
             title="Status",
             subtitle="Ready to pull firmware over ADB during preparation.",
         )
@@ -390,7 +400,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
             title="Ultramarine Linux 45 Root Filesystem",
             description="Download a prebuilt release image or build a fresh rootfs locally.",
         )
-        self.rootfs_mode_row = Adw.ComboRow(title="Rootfs Source")
+        self.rootfs_mode_row = _plain_row(Adw.ComboRow, title="Rootfs Source")
         self.rootfs_mode_row.set_model(
             Gtk.StringList.new(["Download from GitHub Releases", "Build locally (native or Distrobox)"])
         )
@@ -403,7 +413,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
             title="GitHub Release",
             description=f"Repository: {DEFAULT_REPO}",
         )
-        self.release_combo = Adw.ComboRow(title="Release Tag", subtitle="Auto-selects latest release")
+        self.release_combo = _plain_row(Adw.ComboRow, title="Release Tag", subtitle="Auto-selects latest release")
         self.release_combo.set_model(Gtk.StringList.new(["Latest release"]))
         self.release_combo.connect("notify::selected", self._on_release_selected)
         refresh_rel_btn = Gtk.Button.new_from_icon_name("view-refresh-symbolic")
@@ -419,15 +429,15 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
             title="Local Build Settings",
             description="Uses scripts/build-rootfs.sh natively on Fedora/Ultramarine or inside Distrobox on other distros.",
         )
-        self.build_env_row = Adw.ActionRow(title="Build Environment", subtitle="Checking…")
+        self.build_env_row = _plain_row(Adw.ActionRow, title="Build Environment", subtitle="Checking…")
         self.build_group.add(self.build_env_row)
 
-        self.size_combo = Adw.ComboRow(title="Rootfs Image Size")
+        self.size_combo = _plain_row(Adw.ComboRow, title="Rootfs Image Size")
         self.size_combo.set_model(Gtk.StringList.new(["8G", "10G", "12G", "16G"]))
         self.size_combo.connect("notify::selected", self._on_size_selected)
         self.build_group.add(self.size_combo)
 
-        self.modules_row = Adw.ActionRow(
+        self.modules_row = _plain_row(Adw.ActionRow,
             title="Custom Kernel Modules (optional)",
             subtitle="Leave empty to use release modules",
         )
@@ -437,7 +447,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
         self.modules_row.add_suffix(mod_btn)
         self.build_group.add(self.modules_row)
 
-        self.kernel_row = Adw.ActionRow(
+        self.kernel_row = _plain_row(Adw.ActionRow,
             title="Custom Kernel Image (optional)",
             subtitle="Leave empty to fetch Image from latest release",
         )
@@ -447,7 +457,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
         self.kernel_row.add_suffix(k_btn)
         self.build_group.add(self.kernel_row)
 
-        self.initramfs_row = Adw.ActionRow(
+        self.initramfs_row = _plain_row(Adw.ActionRow,
             title="Custom initramfs.gz (optional)",
             subtitle="Leave empty to fetch initramfs.gz from latest release",
         )
@@ -555,7 +565,7 @@ class InstallerWindow(_BaseWindow):  # type: ignore[misc]  # pragma: no cover - 
             ("pack", "4. Pack op9-boot.img & convert root.simg"),
             ("flash", "5. Test boot or flash to OnePlus 9 Pro"),
         ):
-            row = Adw.ActionRow(title=label, subtitle="Pending")
+            row = _plain_row(Adw.ActionRow, title=label, subtitle="Pending")
             icon = Gtk.Image.new_from_icon_name("content-loading-symbolic")
             row.add_suffix(icon)
             steps_group.add(row)

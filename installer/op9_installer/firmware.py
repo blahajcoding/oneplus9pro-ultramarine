@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import find_repo_root
-from .runner import CancellationToken, LogCallback, capture_command, run_command
+from .runner import CancellationToken, CancelledError, LogCallback, capture_command, run_command
 
 IMAGE_SQUASH_TARGETS = ("adsp", "cdsp", "slpi", "modem")
 FIRMWARE_SQUASH_TARGETS = ("a660_zap", "ipa_fws", "vpu20_4v")
@@ -81,6 +81,16 @@ def _adb_cmd(serial: str | None, *args: str) -> list[str]:
     return cmd
 
 
+def _remote_test(serial: str | None, flag: str, path: str) -> bool:
+    """Return True if `test <flag> <path>` succeeds in the device shell."""
+    res = capture_command(
+        _adb_cmd(serial, "shell", f"[ {flag} {path} ] && echo op9_yes || echo op9_no"),
+        check=False,
+    )
+    lines = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+    return bool(lines) and lines[-1] == "op9_yes"
+
+
 def pull_firmware_via_adb(
     dest_dir: Path | str,
     *,
@@ -127,79 +137,227 @@ def pull_firmware_via_adb(
         raw_slot = slot_res.stdout.strip().lstrip("_").lower()
         slot = raw_slot if raw_slot in ("a", "b") else "a"
 
-    vendor_boot_local = dest / "vendor_boot.img"
-    remote_vb = "/data/local/tmp/op9_vendor_boot.img"
-    if log:
-        log(f"Dumping vendor_boot_{slot} from device...")
+    # Recovery (e.g. LineageOS recovery) has no /data/local/tmp because /data is not
+    # mounted; fall back to the tmpfs at /tmp there.
+    remote_tmp = "/data/local/tmp" if _remote_test(serial, "-d", "/data/local/tmp") else "/tmp"
+    if remote_tmp != "/data/local/tmp" and log:
+        log("Remote /data/local/tmp not present (recovery?); using /tmp for temporary files.")
+    mnt_root = f"{remote_tmp}/op9_mnt"
+    temp_mounts: list[str] = []
+    touched_mnt_root = False
+
+    def _run_device_root_best_effort(shell_cmd: str) -> None:
+        if is_root:
+            capture_command(_adb_cmd(serial, "shell", shell_cmd), check=False)
+        else:
+            capture_command(_adb_cmd(serial, "shell", "su", "-c", shell_cmd), check=False)
+
+    def _mount_ro(
+        mountpoint: str,
+        devices: tuple[str, ...],
+        probe: str,
+        *alt_probes: str,
+        vfat: bool = False,
+    ) -> bool:
+        """Read-only mount the first available device whose mounted tree contains a probe path."""
+        for dev in devices:
+            if not _remote_test(serial, "-e", dev):
+                continue
+            nonlocal touched_mnt_root
+            touched_mnt_root = True
+            _run_device_root_best_effort(f"mkdir -p {mountpoint}")
+            mount_cmds = [f"mount -t vfat -o ro {dev} {mountpoint}"] if vfat else []
+            mount_cmds.append(f"mount -o ro {dev} {mountpoint}")
+            for mount_cmd in mount_cmds:
+                try:
+                    _run_device_root(mount_cmd)
+                except CancelledError:
+                    raise
+                except Exception:
+                    continue
+                temp_mounts.append(mountpoint)
+                if any(
+                    _remote_test(serial, "-e", f"{mountpoint}/{p}") for p in (probe, *alt_probes)
+                ):
+                    if log:
+                        log(f"Mounted {dev} read-only at {mountpoint}")
+                    return True
+                # Mounted, but not the content we expected; undo and try the next device.
+                _run_device_root_best_effort(f"umount {mountpoint}")
+                temp_mounts.remove(mountpoint)
+                break
+        return False
+
+    def _missing_error(what: str) -> FirmwareError:
+        return FirmwareError(
+            f"Could not find {what} on the device, even after trying to mount the partition "
+            f"read-only under {mnt_root}. Boot into Android with USB debugging enabled, mount "
+            "Vendor/ODM (and persist) in recovery, or provide a local firmware folder / payload.bin."
+        )
+
     try:
-        _run_device_root(
-            f"dd if=/dev/block/by-name/vendor_boot_{slot} of={remote_vb} bs=4096 && chmod 0644 {remote_vb}"
-        )
-        run_command(
-            _adb_cmd(serial, "pull", remote_vb, str(vendor_boot_local)),
-            log=log,
-            cancel=cancel,
-            check=True,
-        )
-    finally:
-        capture_command(_adb_cmd(serial, "shell", f"rm -f {remote_vb}"), check=False)
-
-    if log:
-        log("Pulling /vendor/firmware/ and /vendor/firmware_mnt/image/...")
-    run_command(
-        _adb_cmd(serial, "pull", "/vendor/firmware/.", str(firmware_dir)),
-        log=log,
-        cancel=cancel,
-        check=True,
-    )
-    run_command(
-        _adb_cmd(serial, "pull", "/vendor/firmware_mnt/image/.", str(image_dir)),
-        log=log,
-        cancel=cancel,
-        check=True,
-    )
-
-    if log:
-        log("Pulling Wi-Fi board data (/odm/etc/wifi/bdwlan.elf, regdb.bin)...")
-    bdwlan_local = wifi_dir / "bdwlan.elf"
-    regdb_local = wifi_dir / "regdb.bin"
-    run_command(
-        _adb_cmd(serial, "pull", "/odm/etc/wifi/bdwlan.elf", str(bdwlan_local)),
-        log=log,
-        cancel=cancel,
-        check=True,
-    )
-    run_command(
-        _adb_cmd(serial, "pull", "/odm/etc/wifi/regdb.bin", str(regdb_local)),
-        log=log,
-        cancel=cancel,
-        check=True,
-    )
-
-    if log:
-        log("Pulling sensor calibration (/mnt/vendor/persist/sensors/registry/registry)...")
-    persist_reg_local = persist_dir / "registry"
-    remote_tar = "/data/local/tmp/op9_persist_reg.tar"
-    local_tar = persist_dir / "registry.tar"
-    persist_ok = False
-    try:
-        _run_device_root(
-            f"tar -C /mnt/vendor/persist/sensors/registry -cf {remote_tar} registry && chmod 0644 {remote_tar}"
-        )
-        run_command(
-            _adb_cmd(serial, "pull", remote_tar, str(local_tar)),
-            log=log,
-            cancel=cancel,
-            check=True,
-        )
-        shutil.unpack_archive(str(local_tar), str(persist_dir))
-        local_tar.unlink(missing_ok=True)
-        persist_ok = persist_reg_local.is_dir()
-    except Exception as exc:
+        vendor_boot_local = dest / "vendor_boot.img"
+        remote_vb = f"{remote_tmp}/op9_vendor_boot.img"
         if log:
-            log(f"Warning: could not pull persist sensor registry ({exc})")
+            log(f"Dumping vendor_boot_{slot} from device...")
+        try:
+            _run_device_root(
+                f"dd if=/dev/block/by-name/vendor_boot_{slot} of={remote_vb} bs=4096 && chmod 0644 {remote_vb}"
+            )
+            run_command(
+                _adb_cmd(serial, "pull", remote_vb, str(vendor_boot_local)),
+                log=log,
+                cancel=cancel,
+                check=True,
+            )
+        finally:
+            capture_command(_adb_cmd(serial, "shell", f"rm -f {remote_vb}"), check=False)
+
+        # /vendor/firmware (vendor partition)
+        if _remote_test(serial, "-d", "/vendor/firmware"):
+            remote_firmware = "/vendor/firmware"
+        else:
+            vendor_mnt = f"{mnt_root}/vendor"
+            if log:
+                log("/vendor/firmware not present; mounting the vendor partition read-only...")
+            if not _mount_ro(
+                vendor_mnt,
+                (f"/dev/block/mapper/vendor_{slot}", f"/dev/block/by-name/vendor_{slot}"),
+                "firmware",
+            ):
+                raise _missing_error("/vendor/firmware")
+            remote_firmware = f"{vendor_mnt}/firmware"
+
+        # /vendor/firmware_mnt/image (modem partition, FAT)
+        if _remote_test(serial, "-d", "/vendor/firmware_mnt/image"):
+            remote_image = "/vendor/firmware_mnt/image"
+        else:
+            modem_mnt = f"{mnt_root}/modem"
+            if log:
+                log("/vendor/firmware_mnt/image not present; mounting the modem partition read-only...")
+            if not _mount_ro(
+                modem_mnt,
+                (f"/dev/block/by-name/modem_{slot}",),
+                "image",
+                vfat=True,
+            ):
+                raise _missing_error("/vendor/firmware_mnt/image")
+            remote_image = f"{modem_mnt}/image"
+
+        if log:
+            log(f"Pulling {remote_firmware}/ and {remote_image}/...")
+        run_command(
+            _adb_cmd(serial, "pull", f"{remote_firmware}/.", str(firmware_dir)),
+            log=log,
+            cancel=cancel,
+            check=True,
+        )
+        run_command(
+            _adb_cmd(serial, "pull", f"{remote_image}/.", str(image_dir)),
+            log=log,
+            cancel=cancel,
+            check=True,
+        )
+
+        # Wi-Fi board data (odm partition)
+        remote_wifi: str | None = None
+        for candidate in ("/odm/etc/wifi", "/vendor/odm/etc/wifi"):
+            if _remote_test(serial, "-f", f"{candidate}/bdwlan.elf"):
+                remote_wifi = candidate
+                break
+        if remote_wifi is None:
+            odm_mnt = f"{mnt_root}/odm"
+            if log:
+                log("/odm/etc/wifi not present; mounting the odm partition read-only...")
+            if _mount_ro(
+                odm_mnt,
+                (f"/dev/block/mapper/odm_{slot}", f"/dev/block/by-name/odm_{slot}"),
+                "etc/wifi/bdwlan.elf",
+                "odm/etc/wifi/bdwlan.elf",
+            ):
+                if _remote_test(serial, "-f", f"{odm_mnt}/etc/wifi/bdwlan.elf"):
+                    remote_wifi = f"{odm_mnt}/etc/wifi"
+                else:
+                    remote_wifi = f"{odm_mnt}/odm/etc/wifi"
+            else:
+                raise _missing_error("/odm/etc/wifi/bdwlan.elf")
+
+        if log:
+            log(f"Pulling Wi-Fi board data ({remote_wifi}/bdwlan.elf, regdb.bin)...")
+        bdwlan_local = wifi_dir / "bdwlan.elf"
+        regdb_local = wifi_dir / "regdb.bin"
+        run_command(
+            _adb_cmd(serial, "pull", f"{remote_wifi}/bdwlan.elf", str(bdwlan_local)),
+            log=log,
+            cancel=cancel,
+            check=True,
+        )
+        run_command(
+            _adb_cmd(serial, "pull", f"{remote_wifi}/regdb.bin", str(regdb_local)),
+            log=log,
+            cancel=cancel,
+            check=True,
+        )
+
+        # Sensor calibration registry (persist partition), optional.
+        remote_registry_parent: str | None = None
+        for candidate in (
+            "/mnt/vendor/persist/sensors/registry",
+            "/persist/sensors/registry",
+        ):
+            if _remote_test(serial, "-d", f"{candidate}/registry"):
+                remote_registry_parent = candidate
+                break
+        if remote_registry_parent is None:
+            persist_mnt = f"{mnt_root}/persist"
+            if log:
+                log("Persist sensor registry not visible; mounting the persist partition read-only...")
+            if _mount_ro(
+                persist_mnt,
+                ("/dev/block/by-name/persist",),
+                "sensors/registry/registry",
+            ):
+                remote_registry_parent = f"{persist_mnt}/sensors/registry"
+
+        if log:
+            log("Pulling sensor calibration (/mnt/vendor/persist/sensors/registry/registry)...")
+        persist_reg_local = persist_dir / "registry"
+        remote_tar = f"{remote_tmp}/op9_persist_reg.tar"
+        local_tar = persist_dir / "registry.tar"
+        persist_ok = False
+        if remote_registry_parent is None:
+            if log:
+                log(
+                    "Warning: could not find the persist sensor registry on the device "
+                    "(/mnt/vendor/persist, /persist, or the persist partition)"
+                )
+        else:
+            try:
+                _run_device_root(
+                    f"tar -C {remote_registry_parent} -cf {remote_tar} registry && chmod 0644 {remote_tar}"
+                )
+                run_command(
+                    _adb_cmd(serial, "pull", remote_tar, str(local_tar)),
+                    log=log,
+                    cancel=cancel,
+                    check=True,
+                )
+                shutil.unpack_archive(str(local_tar), str(persist_dir))
+                local_tar.unlink(missing_ok=True)
+                persist_ok = persist_reg_local.is_dir()
+            except CancelledError:
+                raise
+            except Exception as exc:
+                if log:
+                    log(f"Warning: could not pull persist sensor registry ({exc})")
+            finally:
+                capture_command(_adb_cmd(serial, "shell", f"rm -f {remote_tar}"), check=False)
     finally:
-        capture_command(_adb_cmd(serial, "shell", f"rm -f {remote_tar}"), check=False)
+        # Unmount any partitions we mounted read-only and drop the temp mount root.
+        for mountpoint in reversed(temp_mounts):
+            _run_device_root_best_effort(f"umount {mountpoint}")
+        if touched_mnt_root:
+            _run_device_root_best_effort(f"rm -rf {mnt_root}")
 
     return FirmwareBundle(
         vendor_boot_img=vendor_boot_local,
